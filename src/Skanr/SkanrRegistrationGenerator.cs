@@ -232,6 +232,7 @@ namespace Skanr
                         "1" => "FirstInterface",
                         "2" => "AllInterfaces",
                         "3" => "Instance",
+                        "4" => "Manual",
                         _ => "Auto"
                     };
                 }
@@ -289,6 +290,7 @@ namespace Skanr
                         "1" => "FirstInterface",
                         "2" => "AllInterfaces",
                         "3" => "Instance",
+                        "4" => "Manual",
                         _ => "Auto"
                     };
                 }
@@ -317,6 +319,7 @@ namespace Skanr
                         "1" => "FirstInterface",
                         "2" => "AllInterfaces",
                         "3" => "Instance",
+                        "4" => "Manual",
                         _ => "Auto"
                     };
                 }

@@ -815,6 +815,44 @@ namespace Skanr.UnitTests
         }
 
 
+        [Theory]
+        [InlineData("Injectable(ServiceLifetime.Transient, RegistrationMode.Manual, typeof(ISecond), typeof(IThird))", "Transient")]
+        [InlineData("ScopedService(RegistrationMode.Manual, typeof(ISecond), typeof(IThird))", "Scoped")]
+        [InlineData("SingletonService(RegistrationMode.Manual, typeof(ISecond), typeof(IThird))", "Singleton")]
+        public void Test_Execute_ManualModeWithPositionalArguments_RegistersSpecifiedInterfaces(string attribute, string lifetime)
+        {
+            var source = $@"
+                using Skanr.Attributes;
+                using Microsoft.Extensions.DependencyInjection;
+
+                namespace TestNamespace
+                {{
+                    [{attribute}]
+                    public class TestService : IFirst, ISecond, IThird {{ }}
+                    public interface IFirst {{ }}
+                    public interface ISecond {{ }}
+                    public interface IThird {{ }}
+                }}
+            ";
+            var syntaxTree = CSharpSyntaxTree.ParseText(source);
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [syntaxTree],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            var driver = CSharpGeneratorDriver.Create(new ServiceRegistrationGenerator());
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+            var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
+            generatedCode.ShouldContain($"services.Add{lifetime}<ISecond, TestService>();");
+            generatedCode.ShouldContain($"services.Add{lifetime}<IThird, TestService>();");
+            generatedCode.ShouldNotContain($"services.Add{lifetime}<IFirst, TestService>();");
+            generatedCode.Split('\n').Count(line => line.TrimStart().StartsWith("services.Add")).ShouldBe(2);
+            outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        }
+
         [Fact]
         public void Test_Execute_GeneratesExpectedCode_ForManualMode_WithNamedArg()
         {
