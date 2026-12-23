@@ -86,6 +86,65 @@ namespace Skanr.UnitTests
             generatedCode.ShouldContain("services.AddTransient<ITestService, TestService>();");
         }
 
+        [Theory]
+        [InlineData("Company.Product", "Company.Product")]
+        [InlineData("My-App", "My_App")]
+        [InlineData("123.Services", "_123.Services")]
+        [InlineData("My.class", "My.@class")]
+        [InlineData("Company..Product", "Company._.Product")]
+        [InlineData("-42+Name", "_42_Name")]
+        [InlineData("Company.9-A.class", "Company._9_A.@class")]
+        [InlineData("Company.var", "Company.var")]
+        [InlineData("N\u00e4me.Service", "N\u00e4me.Service")]
+        public void Test_Execute_AssemblyName_GeneratesUsableNamespace(string assemblyName, string expectedNamespace)
+        {
+            var serviceTree = CSharpSyntaxTree.ParseText(@"
+                using Skanr.Attributes;
+
+                namespace TestNamespace
+                {
+                    [TransientService]
+                    public class TestService : IService { }
+                    public interface IService { }
+                }
+            ");
+            var consumerTree = CSharpSyntaxTree.ParseText($@"
+                using Microsoft.Extensions.DependencyInjection;
+                using {expectedNamespace};
+
+                namespace TestNamespace
+                {{
+                    public class Consumer
+                    {{
+                        public void Register(IServiceCollection services) => services.RegisterServices();
+                    }}
+                }}
+
+                namespace {expectedNamespace}
+                {{
+                    public static partial class SkanrServiceRegistration
+                    {{
+                        static partial void RegisterAdditionalServices(IServiceCollection services) {{ }}
+                    }}
+                }}
+            ");
+            var compilation = CSharpCompilation.Create(assemblyName,
+                [serviceTree],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+            compilation = compilation.AddSyntaxTrees(consumerTree);
+
+            var driver = CSharpGeneratorDriver.Create(new ServiceRegistrationGenerator());
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+            var generatedCode = outputCompilation.SyntaxTrees.Skip(2).Single().ToString();
+            generatedCode.ShouldContain($"namespace {expectedNamespace};");
+            generatedCode.ShouldContain("services.AddTransient<IService, TestService>();");
+            outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        }
+
         [Fact]
         public void Test_Execute_PartialClass_GeneratesOneRegistration()
         {

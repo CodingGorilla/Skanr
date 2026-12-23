@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Skanr
 {
@@ -13,7 +14,32 @@ namespace Skanr
 
         public CodeGenerator(string nameSpace)
         {
-            _nameSpace = nameSpace;
+            _nameSpace = string.Join(".", nameSpace.Split('.').Select(NormalizeNamespaceSegment));
+        }
+
+        private static string NormalizeNamespaceSegment(string segment)
+        {
+            if(segment.Length == 0)
+            {
+                return "_";
+            }
+
+            var identifier = new StringBuilder();
+            if(!SyntaxFacts.IsIdentifierStartCharacter(segment[0]) && SyntaxFacts.IsIdentifierPartCharacter(segment[0]))
+            {
+                identifier.Append('_');
+            }
+
+            foreach(var character in segment)
+            {
+                var isValid = identifier.Length == 0
+                    ? SyntaxFacts.IsIdentifierStartCharacter(character)
+                    : SyntaxFacts.IsIdentifierPartCharacter(character);
+                identifier.Append(isValid ? character : '_');
+            }
+
+            var result = identifier.ToString();
+            return SyntaxFacts.GetKeywordKind(result) != SyntaxKind.None ? $"@{result}" : result;
         }
 
         public void AddPendingRegistrations(params IEnumerable<PendingRegistration> prs)

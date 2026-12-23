@@ -26,6 +26,14 @@ To install Skanr, add the following package reference to your .NET project:
 
 To use Skanr, apply the provided attributes to your classes and configure the DI container in the `Program.cs` file.
 
+The generated `SkanrServiceRegistration` class uses a namespace derived from the assembly name, which may differ from the project's root namespace. Each dot-separated segment is normalized as follows:
+
+- Invalid identifier characters are replaced with `_`, and empty segments become `_`.
+- A segment starting with a character valid only after the first position, such as a digit, is prefixed with `_`.
+- C# keywords are escaped with `@`.
+
+For example, `My-App` becomes `My_App`, `123.Services` becomes `_123.Services`, and `My.class` becomes `My.@class`. Import that namespace to call `RegisterServices`, and use the same namespace when implementing the optional partial `SkanrServiceRegistration` class. Different assembly names can normalize to the same namespace.
+
 ### Example
 
 ```csharp name=samples/Skanr.AspNetWebAPI/Program.cs
