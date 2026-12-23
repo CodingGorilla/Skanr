@@ -11,7 +11,7 @@ A C# source generator that automates Dependency Injection (DI) registration by s
 
 ## Description
 
-Skanr is a C# source generator that simplifies Dependency Injection (DI) setup in .NET applications by automatically registering services based on custom attributes. It supports various registration modes and service lifetimes, making it easier to manage DI configurations.
+Skanr is a C# source generator that simplifies Dependency Injection (DI) setup in .NET applications by automatically registering services based on its built-in attributes. It supports various registration modes and service lifetimes, making it easier to manage DI configurations.
 
 ## Installation
 
@@ -83,23 +83,20 @@ namespace Skanr.AspNetWebAPI
 
 ### Applying Attributes
 
-Use the provided attributes to mark your classes for DI registration:
+Use the provided attributes to mark classes or record classes for DI registration:
 
-```csharp name=src/Skanr.Attributes/SingletonServiceAttribute.cs
-using System;
-using Microsoft.Extensions.DependencyInjection;
+```csharp
+using Skanr.Attributes;
 
-namespace Skanr.Attributes
+public interface IClock
 {
-    public class SingletonServiceAttribute : InjectableAttribute
-    {
-        public SingletonServiceAttribute(RegistrationMode mode = RegistrationMode.Auto, params Type[] interfaces)
-            : base(ServiceLifetime.Singleton, mode, interfaces)
-        {
-        }
-    }
 }
+
+[SingletonService]
+public record class Clock : IClock;
 ```
+
+Partial classes and partial record classes are processed once per type, even when they have multiple declarations. Each applied registration attribute is still honored.
 
 ## Attributes
 
@@ -112,6 +109,30 @@ Skanr provides several attributes to control the DI registration of your classes
 
 Only these built-in attributes are supported. Applying a custom attribute derived from one of them produces an `SG006` error.
 
+### Registration modes
+
+All four attributes support the following `RegistrationMode` values:
+
+- `Auto` (default): register the first directly declared interface, or the class itself if there are none.
+- `FirstInterface`: register the first directly declared interface, or the class itself if there are none.
+- `AllInterfaces`: register every implemented interface, including interfaces inherited through a base class or another interface. An interface inaccessible to generated code produces an `SG008` error.
+- `Instance`: register the class itself.
+- `Manual`: register the interfaces supplied to the attribute, or the class itself if none are supplied.
+
+For example, manual mode selects the requested interfaces rather than the first one:
+
+```csharp
+using Skanr.Attributes;
+
+[ScopedService(RegistrationMode.Manual, typeof(IReader), typeof(IWriter))]
+public class Store : IReader, IWriter { }
+
+public interface IReader { }
+public interface IWriter { }
+```
+
+For records declared in source, compiler-generated `IEquatable<T>` interfaces are excluded from automatic interface selection; explicitly declared implementations are retained. For inherited records from referenced assemblies, this distinction is not always available, so inherited interfaces are retained.
+
 ### Open generic services
 
 Open generic classes can be registered as themselves or against interfaces with matching type parameters in the same order:
@@ -123,7 +144,14 @@ public class Repository<T> : IRepository<T> { }
 public interface IRepository<T> { }
 ```
 
-For manual registration, specify an open interface such as `typeof(IRepository<>)`. Mappings such as `IRepository<List<T>>`, reordered parameters, and types nested in generic types produce an `SG007` error. Generic constraints must still be satisfied when the container closes the implementation type.
+For manual registration, specify an implemented open interface, for example:
+
+```csharp
+[TransientService(RegistrationMode.Manual, typeof(IRepository<>))]
+public class Repository<T> : IRepository<T> { }
+```
+
+Mappings such as `IRepository<List<T>>`, reordered parameters, and types nested in generic types produce an `SG007` error. Generic constraints must still be satisfied when the container closes the implementation type.
 
 ### Example
 
