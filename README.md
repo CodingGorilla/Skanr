@@ -52,6 +52,7 @@ With [convention scanning](#convention-scanning), classes that follow a naming p
 - [Usage](#usage)
 - [Attributes](#attributes)
 - [Convention scanning](#convention-scanning)
+- [Samples](#samples)
 - [License](#license)
 
 ## Description
@@ -334,6 +335,13 @@ Open-generic registrations have the same mapping restrictions described above. I
 Rules that register the same service conflict by default. To permit different implementations of the same service, set `AllowMultipleRegistrations = true` on every participating rule. Duplicate service/implementation pairs and conflicts with explicit service attributes always produce `SG011`.
 
 The [convention scanning sample](samples/Skanr.Conventions.Sample) demonstrates all five conventions, service lifetimes, multiple implementations, and assembly selection. Run `dotnet run` from the sample directory. It uses project references to build Skanr from this repository.
+
+## Samples
+
+- [ASP.NET Core Web API](samples/Skanr.AspNetWebAPI): attribute-based registration and custom registrations through a partial class.
+- [Convention scanning](samples/Skanr.Conventions.Sample): all five conventions, service lifetimes, multiple implementations, and assembly selection. Its [referenced library](samples/Skanr.Conventions.Sample.External) demonstrates scanning another assembly.
+
+Both runnable samples use project references to build Skanr from this repository. Run `dotnet run` from the sample's directory.
 
 ## License
 
