@@ -102,6 +102,16 @@ namespace Skanr
 
                     foreach(var registration in block)
                     {
+                        if(registration.IsOpenGeneric)
+                        {
+                            var serviceType = registration.ServiceType.OriginalDefinition.ConstructUnboundGenericType()
+                                                          .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                            var implementationType = registration.ImplementationType.OriginalDefinition.ConstructUnboundGenericType()
+                                                                 .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                            code.AppendLine($"        services.Add{registration.Lifetime}(typeof({serviceType}), typeof({implementationType}));");
+                            continue;
+                        }
+
                         var interfaceName = registration.ServiceType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
                         var implName = registration.ImplementationType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
                         code.AppendLine($"        services.Add{registration.Lifetime}<{interfaceName}, {implName}>();");

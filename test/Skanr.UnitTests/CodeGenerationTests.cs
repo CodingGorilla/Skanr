@@ -369,6 +369,202 @@ namespace Skanr.UnitTests
         }
 
         [Fact]
+        public void Test_Execute_OpenGenericServices_GeneratesUsableRegistrations()
+        {
+            var source = @"
+                using Skanr.Attributes;
+
+                namespace TestNamespace
+                {
+                    public interface IRepository<T> { }
+                    public interface IFirst<TFirst, TSecond> { }
+                    public interface ISecond<TFirst, TSecond> { }
+                    public interface IBase<T> { }
+                    public interface IDerived<T> : IBase<T> { }
+                    public interface IConstrained<T> where T : class { }
+                    public interface IRecord<T> { }
+
+                    [TransientService]
+                    public class Repository<T> : IRepository<T> { }
+
+                    [ScopedService(RegistrationMode.Instance)]
+                    public class Cache<T> { }
+
+                    [TransientService]
+                    public class Default<T> { }
+
+                    [SingletonService(RegistrationMode.AllInterfaces)]
+                    public class Pair<TFirst, TSecond> : IFirst<TFirst, TSecond>, ISecond<TFirst, TSecond> { }
+
+                    [TransientService(RegistrationMode.Manual, typeof(IBase<>))]
+                    public class Manual<T> : IDerived<T> { }
+
+                    [ScopedService]
+                    public class Constrained<T> : IConstrained<T> where T : class { }
+
+                    [TransientService]
+                    public record GenericRecord<T> : IRecord<T>;
+
+                    public class Container
+                    {
+                        public interface INested<T> { }
+                        [TransientService]
+                        public class Nested<T> : INested<T> { }
+                    }
+
+                    [ScopedService]
+                    public class ClosedRepository : IRepository<int> { }
+                }
+            ";
+            var syntaxTree = CSharpSyntaxTree.ParseText(source);
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [syntaxTree],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            var driver = CSharpGeneratorDriver.Create(new ServiceRegistrationGenerator());
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+            var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
+            generatedCode.ShouldContain("services.AddTransient(typeof(global::TestNamespace.IRepository<>), typeof(global::TestNamespace.Repository<>));");
+            generatedCode.ShouldContain("services.AddScoped(typeof(global::TestNamespace.Cache<>), typeof(global::TestNamespace.Cache<>));");
+            generatedCode.ShouldContain("services.AddTransient(typeof(global::TestNamespace.Default<>), typeof(global::TestNamespace.Default<>));");
+            generatedCode.ShouldContain("services.AddSingleton(typeof(global::TestNamespace.IFirst<,>), typeof(global::TestNamespace.Pair<,>));");
+            generatedCode.ShouldContain("services.AddSingleton(typeof(global::TestNamespace.ISecond<,>), typeof(global::TestNamespace.Pair<,>));");
+            generatedCode.ShouldContain("services.AddTransient(typeof(global::TestNamespace.IBase<>), typeof(global::TestNamespace.Manual<>));");
+            generatedCode.ShouldContain("services.AddScoped(typeof(global::TestNamespace.IConstrained<>), typeof(global::TestNamespace.Constrained<>));");
+            generatedCode.ShouldContain("services.AddTransient(typeof(global::TestNamespace.IRecord<>), typeof(global::TestNamespace.GenericRecord<>));");
+            generatedCode.ShouldContain("services.AddTransient(typeof(global::TestNamespace.Container.INested<>), typeof(global::TestNamespace.Container.Nested<>));");
+            generatedCode.ShouldContain("services.AddScoped<IRepository<int>, ClosedRepository>();");
+            outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            using var stream = new MemoryStream();
+            var emitResult = outputCompilation.Emit(stream);
+            emitResult.Success.ShouldBeTrue(string.Join(Environment.NewLine, emitResult.Diagnostics));
+            var assembly = System.Reflection.Assembly.Load(stream.ToArray());
+            var register = assembly.GetType("TestAssembly.SkanrServiceRegistration")!.GetMethod("RegisterServices")!;
+            var services = new TestServiceCollection();
+            register.Invoke(null, [services]);
+
+            var repository = assembly.GetType("TestNamespace.Repository`1")!;
+            var repositoryInterface = assembly.GetType("TestNamespace.IRepository`1")!;
+            var descriptor = services.Single(d => d.ServiceType == repositoryInterface);
+            descriptor.ImplementationType.ShouldBe(repository);
+            descriptor.Lifetime.ShouldBe(ServiceLifetime.Transient);
+            repositoryInterface.MakeGenericType(typeof(string))
+                .IsAssignableFrom(descriptor.ImplementationType!.MakeGenericType(typeof(string))).ShouldBeTrue();
+            services.Count.ShouldBe(10);
+        }
+
+        [Theory]
+        [InlineData("NestedTypeArgument")]
+        [InlineData("ReorderedTypeArguments")]
+        [InlineData("ArityMismatch")]
+        [InlineData("NonGenericService")]
+        [InlineData("GenericContainingType")]
+        [InlineData("GenericServiceContainingType")]
+        [InlineData("UnimplementedManualInterface")]
+        [InlineData("ClosedManualInterface")]
+        [InlineData("OpenServiceWithClosedImplementation")]
+        public void Test_Execute_UnsupportedGenericMapping_ReportsDiagnostic(string scenario)
+        {
+            var declarations = scenario switch
+            {
+                "NestedTypeArgument" => @"
+                    public interface IService<T> { }
+                    [TransientService] public class Repository<T> : IService<System.Collections.Generic.List<T>> { }",
+                "ReorderedTypeArguments" => @"
+                    public interface IService<TFirst, TSecond> { }
+                    [TransientService] public class Repository<TFirst, TSecond> : IService<TSecond, TFirst> { }",
+                "ArityMismatch" => @"
+                    public interface IService<T> { }
+                    [TransientService] public class Repository<TFirst, TSecond> : IService<TFirst> { }",
+                "NonGenericService" => @"
+                    public interface IService { }
+                    [TransientService] public class Repository<T> : IService { }",
+                "GenericContainingType" => @"
+                    public interface IService { }
+                    public class Outer<T> { [TransientService] public class Repository : IService { } }",
+                "GenericServiceContainingType" => @"
+                    public class Outer<TOuter> { public interface IService<T> { } }
+                    [TransientService] public class Repository<T> : Outer<int>.IService<T> { }",
+                "UnimplementedManualInterface" => @"
+                    public interface IService<T> { }
+                    [TransientService(RegistrationMode.Manual, typeof(IService<>))] public class Repository<T> { }",
+                "ClosedManualInterface" => @"
+                    public interface IService<T> { }
+                    [TransientService(RegistrationMode.Manual, typeof(IService<int>))]
+                    public class Repository<T> : IService<T> { }",
+                "OpenServiceWithClosedImplementation" => @"
+                    public interface IService<T> { }
+                    [TransientService(RegistrationMode.Manual, typeof(IService<>))]
+                    public class Repository : IService<int> { }",
+                _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+            };
+            var source = $@"
+                using Skanr.Attributes;
+                namespace TestNamespace
+                {{
+                    {declarations}
+                }}
+            ";
+            var syntaxTree = CSharpSyntaxTree.ParseText(source);
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [syntaxTree],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            var driver = CSharpGeneratorDriver.Create(new ServiceRegistrationGenerator());
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            var diagnostic = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Single();
+            diagnostic.Id.ShouldBe("SG007");
+            diagnostic.GetMessage().ShouldContain("Repository");
+            diagnostic.Location.SourceTree.ShouldBe(syntaxTree);
+            source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length)
+                .ShouldContain("TransientService");
+            outputCompilation.SyntaxTrees.Count().ShouldBe(1);
+        }
+
+        [Fact]
+        public void Test_Execute_MixedGenericMappings_ReportsErrorAndGeneratesValidRegistrations()
+        {
+            var source = @"
+                using Skanr.Attributes;
+
+                namespace TestNamespace
+                {
+                    public interface IValid<T> { }
+                    public interface IInvalid<T> { }
+                    [TransientService(RegistrationMode.AllInterfaces)]
+                    public class Repository<T> : IValid<T>, IInvalid<System.Collections.Generic.List<T>> { }
+
+                    [ScopedService(RegistrationMode.Instance)]
+                    public class OtherService { }
+                }
+            ";
+            var syntaxTree = CSharpSyntaxTree.ParseText(source);
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [syntaxTree],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            var driver = CSharpGeneratorDriver.Create(new ServiceRegistrationGenerator());
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Single().Id.ShouldBe("SG007");
+            var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
+            generatedCode.ShouldContain("services.AddTransient(typeof(global::TestNamespace.IValid<>), typeof(global::TestNamespace.Repository<>));");
+            generatedCode.ShouldContain("services.AddScoped<OtherService, OtherService>();");
+            generatedCode.ShouldNotContain("IInvalid");
+            outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        }
+
+        [Fact]
         public void Test_Execute_ReportsDiagnosticWhenInjectableAttributeNotFound()
         {
             // Arrange
@@ -1084,6 +1280,10 @@ namespace Skanr.UnitTests
         }
 
 
+        private sealed class TestServiceCollection : List<ServiceDescriptor>, IServiceCollection
+        {
+        }
+
         private static IEnumerable<MetadataReference> GetMetadataReferences()
         {
             var dotnetPath = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
@@ -1091,6 +1291,7 @@ namespace Skanr.UnitTests
             [
                 MetadataReference.CreateFromFile(Path.Combine(dotnetPath, "System.Private.CoreLib.dll")),
                 MetadataReference.CreateFromFile(Path.Combine(dotnetPath, "System.Runtime.dll")), // Explicitly add System.Runtime
+                MetadataReference.CreateFromFile(Path.Combine(dotnetPath, "System.ComponentModel.dll")),
                 MetadataReference.CreateFromFile(typeof(InjectableAttribute).Assembly.Location),
                 MetadataReference.CreateFromFile(typeof(ServiceLifetime).Assembly.Location), // Ensure all necessary references are included
                 // Explicitly add netstandard.dll

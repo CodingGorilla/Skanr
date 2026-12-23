@@ -97,33 +97,51 @@ namespace Skanr
 
                         var groupName = symbol.Name;
 
+                        void addRegistration(INamedTypeSymbol serviceType)
+                        {
+                            if(!TryGetOpenGenericRegistration(serviceType, symbol, out var isOpenGeneric))
+                            {
+                                var location = injectableAttr.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken).GetLocation()
+                                               ?? classDecl.GetLocation();
+                                context.ReportDiagnostic(Diagnostic.Create(
+                                    new DiagnosticDescriptor(
+                                        "SG007", "Unsupported generic registration",
+                                        "Cannot register service '{0}' with implementation '{1}': unsupported open generic mapping. Generic parameters must match in order, and neither type may be nested in a generic type.",
+                                        "Skanr", DiagnosticSeverity.Error, true),
+                                    location, serviceType.ToDisplayString(), symbol.ToDisplayString()));
+                                return;
+                            }
+
+                            registrations.Add(new(groupName, ppLabel, serviceType, symbol, lifetime, isOpenGeneric));
+                        }
+
                         // Handle registration based on mode
                         switch(mode)
                         {
                             case "Instance":
-                                registrations.Add(new(groupName, ppLabel, symbol, symbol, lifetime));
+                                addRegistration(symbol);
                                 break;
 
                             case "AllInterfaces" when interfaces.Length > 0:
                                 foreach(var iface in interfaces)
                                 {
-                                    registrations.Add(new(groupName, ppLabel, iface, symbol, lifetime));
+                                    addRegistration(iface);
                                 }
 
                                 break;
 
                             case "FirstInterface" when interfaces.Length > 0:
-                                registrations.Add(new(groupName, ppLabel, interfaces[0], symbol, lifetime));
+                                addRegistration(interfaces[0]);
                                 break;
 
                             case "Auto" when interfaces.Length > 0:
-                                registrations.Add(new(groupName, ppLabel, interfaces[0], symbol, lifetime));
+                                addRegistration(interfaces[0]);
                                 break;
 
                             case "Manual" when specifiedInterfaces.Length > 0:
                                 foreach(var iface in specifiedInterfaces)
                                 {
-                                    registrations.Add(new(groupName, ppLabel, iface, symbol, lifetime));
+                                    addRegistration(iface);
                                 }
 
                                 break;
@@ -131,7 +149,7 @@ namespace Skanr
                             case "Auto": // If no interfaces are available, fall back to instance
                             case "Manual": // If no interfaces specified, fall back to instance
                             default:
-                                registrations.Add(new(groupName, ppLabel, symbol, symbol, lifetime));
+                                addRegistration(symbol);
                                 break;
                         }
                     }
@@ -155,6 +173,55 @@ namespace Skanr
             var code = cg.ToString();
 
             context.AddSource("SkanrRegistrations.g.cs", SourceText.From(code, Encoding.UTF8));
+        }
+
+        private static bool TryGetOpenGenericRegistration(INamedTypeSymbol serviceType, INamedTypeSymbol implementationType, out bool isOpenGeneric)
+        {
+            isOpenGeneric = false;
+
+            if(implementationType.ContainingType?.IsGenericType == true)
+            {
+                return false;
+            }
+
+            if(implementationType.Arity == 0)
+            {
+                return !serviceType.IsUnboundGenericType;
+            }
+
+            if(SymbolEqualityComparer.Default.Equals(serviceType, implementationType))
+            {
+                isOpenGeneric = true;
+                return true;
+            }
+
+            if(serviceType.TypeKind != TypeKind.Interface ||
+               serviceType.Arity != implementationType.Arity ||
+               serviceType.ContainingType?.IsGenericType == true)
+            {
+                return false;
+            }
+
+            var implementedInterface = serviceType.IsUnboundGenericType
+                ? implementationType.AllInterfaces.FirstOrDefault(iface =>
+                    SymbolEqualityComparer.Default.Equals(iface.OriginalDefinition, serviceType.OriginalDefinition) &&
+                    HasMatchingTypeParameters(iface, implementationType))
+                : serviceType;
+
+            if(implementedInterface == null || !HasMatchingTypeParameters(implementedInterface, implementationType))
+            {
+                return false;
+            }
+
+            isOpenGeneric = true;
+            return true;
+        }
+
+        private static bool HasMatchingTypeParameters(INamedTypeSymbol serviceType, INamedTypeSymbol implementationType)
+        {
+            return serviceType.TypeArguments.Length == implementationType.TypeParameters.Length &&
+                   serviceType.TypeArguments.Zip(implementationType.TypeParameters,
+                       (argument, parameter) => SymbolEqualityComparer.Default.Equals(argument, parameter)).All(match => match);
         }
 
         private static bool IsSupportedAttribute(Compilation compilation, INamedTypeSymbol attributeClass)
@@ -398,5 +465,6 @@ namespace Skanr
         string? PreprocessorLabel,
         INamedTypeSymbol ServiceType,
         INamedTypeSymbol ImplementationType,
-        string Lifetime);
+        string Lifetime,
+        bool IsOpenGeneric);
 }

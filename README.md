@@ -112,6 +112,19 @@ Skanr provides several attributes to control the DI registration of your classes
 
 Only these built-in attributes are supported. Applying a custom attribute derived from one of them produces an `SG006` error.
 
+### Open generic services
+
+Open generic classes can be registered as themselves or against interfaces with matching type parameters in the same order:
+
+```csharp
+[TransientService]
+public class Repository<T> : IRepository<T> { }
+
+public interface IRepository<T> { }
+```
+
+For manual registration, specify an open interface such as `typeof(IRepository<>)`. Mappings such as `IRepository<List<T>>`, reordered parameters, and types nested in generic types produce an `SG007` error. Generic constraints must still be satisfied when the container closes the implementation type.
+
 ### Example
 
 ```csharp name=samples/Skanr.AspNetWebAPI/WeatherService.cs
