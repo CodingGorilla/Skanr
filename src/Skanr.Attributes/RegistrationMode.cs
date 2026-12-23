@@ -19,8 +19,11 @@ namespace Skanr.Attributes
         FirstInterface,
 
         /// <summary>
-        /// Register all interfaces implemented by the class.
+        /// Register all interfaces implemented by the class, including inherited interfaces.
         /// </summary>
+        /// <remarks>
+        /// Inaccessible interfaces produce an SG008 diagnostic.
+        /// </remarks>
         AllInterfaces,
 
         /// <summary>

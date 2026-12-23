@@ -91,7 +91,7 @@ namespace Skanr
 
                         var (lifetime, mode, specifiedInterfaces, ppLabel) = GetMetadataFromAttribute(injectableAttr);
 
-                        var interfaces = symbol.Interfaces
+                        var interfaces = (mode == "AllInterfaces" ? symbol.AllInterfaces : symbol.Interfaces)
                                                .Where(iface => !IsImplicitRecordEquatable(compilation, symbol, iface))
                                                .ToArray();
 
@@ -99,6 +99,19 @@ namespace Skanr
 
                         void addRegistration(INamedTypeSymbol serviceType)
                         {
+                            if(mode == "AllInterfaces" && !compilation.IsSymbolAccessibleWithin(serviceType, compilation.Assembly))
+                            {
+                                var location = injectableAttr.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken).GetLocation()
+                                               ?? classDecl.GetLocation();
+                                context.ReportDiagnostic(Diagnostic.Create(
+                                    new DiagnosticDescriptor(
+                                        "SG008", "Inaccessible interface",
+                                        "Cannot register interface '{0}' for implementation '{1}' because it is not accessible to generated code.",
+                                        "Skanr", DiagnosticSeverity.Error, true),
+                                    location, serviceType.ToDisplayString(), symbol.ToDisplayString()));
+                                return;
+                            }
+
                             if(!TryGetOpenGenericRegistration(serviceType, symbol, out var isOpenGeneric))
                             {
                                 var location = injectableAttr.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken).GetLocation()
@@ -235,17 +248,46 @@ namespace Skanr
         private static bool IsImplicitRecordEquatable(Compilation compilation, INamedTypeSymbol symbol, INamedTypeSymbol iface)
         {
             if(!symbol.IsRecord ||
-               !SymbolEqualityComparer.Default.Equals(iface.OriginalDefinition, compilation.GetTypeByMetadataName("System.IEquatable`1")) ||
-               !SymbolEqualityComparer.Default.Equals(iface.TypeArguments[0], symbol))
+               !SymbolEqualityComparer.Default.Equals(iface.OriginalDefinition, compilation.GetTypeByMetadataName("System.IEquatable`1")))
             {
                 return false;
             }
 
-            return !symbol.DeclaringSyntaxReferences.Any(reference =>
-                reference.GetSyntax() is RecordDeclarationSyntax { BaseList: { } baseList } &&
-                baseList.Types.Any(baseType =>
-                    SymbolEqualityComparer.Default.Equals(
-                        compilation.GetSemanticModel(baseType.SyntaxTree).GetTypeInfo(baseType.Type).Type, iface)));
+            var recordType = symbol;
+            while(recordType != null && !SymbolEqualityComparer.Default.Equals(iface.TypeArguments[0], recordType))
+            {
+                recordType = recordType.BaseType;
+            }
+
+            if(recordType == null || !recordType.IsRecord || recordType.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return false;
+            }
+
+            // Compare constructed interfaces to their definitions when inspecting generic record declarations.
+            for(var current = symbol; current != null && current.IsRecord; current = current.BaseType)
+            {
+                var definitionInterfaces = current.OriginalDefinition.Interfaces;
+                for(var i = 0; i < current.Interfaces.Length; i++)
+                {
+                    if(!SymbolEqualityComparer.Default.Equals(current.Interfaces[i], iface))
+                    {
+                        continue;
+                    }
+
+                    var definitionInterface = definitionInterfaces[i];
+                    if(current.OriginalDefinition.DeclaringSyntaxReferences.Any(reference =>
+                        reference.GetSyntax() is RecordDeclarationSyntax { BaseList: { } baseList } &&
+                        baseList.Types.Any(baseType =>
+                            SymbolEqualityComparer.Default.Equals(
+                                compilation.GetSemanticModel(baseType.SyntaxTree).GetTypeInfo(baseType.Type).Type, definitionInterface))))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
         }
 
         private static (string lifetime, string mode, INamedTypeSymbol[] interfaces, string? preprocessorLabel) GetMetadataFromAttribute(

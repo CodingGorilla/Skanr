@@ -369,6 +369,200 @@ namespace Skanr.UnitTests
         }
 
         [Fact]
+        public void Test_Execute_AllInterfaces_RegistersInheritedInterfacesOnce()
+        {
+            var source = @"
+                using Skanr.Attributes;
+
+                namespace TestNamespace
+                {
+                    public interface IRoot { }
+                    public interface ILeft : IRoot { }
+                    public interface IRight : IRoot { }
+                    public interface IBase : IRoot { }
+                    public class Base : IBase { }
+
+                    [TransientService(RegistrationMode.AllInterfaces)]
+                    public class Service : Base, ILeft, IRight { }
+                    [ScopedService(RegistrationMode.AllInterfaces)]
+                    public class OnlyBase : Base { }
+                    [ScopedService(RegistrationMode.FirstInterface)]
+                    public class FirstService : Base, ILeft, IRight { }
+                    [SingletonService]
+                    public class AutoService : Base, ILeft, IRight { }
+                    [TransientService]
+                    public class FallbackService : Base { }
+
+                    public interface IGenericRoot<T> { }
+                    public interface IGenericChild<T> : IGenericRoot<T> { }
+                    public interface IGenericBase<T> { }
+                    public class GenericBase<T> : IGenericBase<T> { }
+                    [SingletonService(RegistrationMode.AllInterfaces)]
+                    public class GenericService<T> : GenericBase<T>, IGenericChild<T> { }
+                }
+            ";
+            var syntaxTree = CSharpSyntaxTree.ParseText(source);
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [syntaxTree],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            var driver = CSharpGeneratorDriver.Create(new ServiceRegistrationGenerator());
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+            var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
+            generatedCode.ShouldContain("services.AddTransient<ILeft, Service>();");
+            generatedCode.ShouldContain("services.AddTransient<IRight, Service>();");
+            generatedCode.ShouldContain("services.AddTransient<IBase, Service>();");
+            generatedCode.Split('\n')
+                .Count(line => line.Trim() == "services.AddTransient<IRoot, Service>();").ShouldBe(1);
+            generatedCode.ShouldContain("services.AddScoped<IBase, OnlyBase>();");
+            generatedCode.ShouldContain("services.AddScoped<IRoot, OnlyBase>();");
+            generatedCode.ShouldContain("services.AddScoped<ILeft, FirstService>();");
+            generatedCode.ShouldContain("services.AddSingleton<ILeft, AutoService>();");
+            generatedCode.ShouldContain("services.AddTransient<FallbackService, FallbackService>();");
+            generatedCode.ShouldContain("services.AddSingleton(typeof(global::TestNamespace.IGenericChild<>), typeof(global::TestNamespace.GenericService<>));");
+            generatedCode.ShouldContain("services.AddSingleton(typeof(global::TestNamespace.IGenericRoot<>), typeof(global::TestNamespace.GenericService<>));");
+            generatedCode.ShouldContain("services.AddSingleton(typeof(global::TestNamespace.IGenericBase<>), typeof(global::TestNamespace.GenericService<>));");
+            generatedCode.Split('\n').Count(line => line.TrimStart().StartsWith("services.Add")).ShouldBe(12);
+            outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        }
+
+        [Fact]
+        public void Test_Execute_AllInterfacesOnDerivedRecords_ExcludesImplicitEquality()
+        {
+            var source = @"
+                using Skanr.Attributes;
+
+                namespace TestNamespace
+                {
+                    public interface IBase<T> { }
+                    public interface IChild<T> : IBase<T> { }
+                    public record Base<T>;
+                    [TransientService(RegistrationMode.AllInterfaces)]
+                    public record Derived<T> : Base<T>, IChild<T>;
+
+                    public record ExplicitBase<T> : System.IEquatable<ExplicitBase<T>>;
+                    [ScopedService(RegistrationMode.AllInterfaces)]
+                    public record ExplicitDerived<T> : ExplicitBase<T>;
+
+                    public record ExplicitBase : System.IEquatable<ExplicitBase>;
+                    [ScopedService(RegistrationMode.AllInterfaces)]
+                    public record ExplicitDerived : ExplicitBase;
+                }
+            ";
+            var syntaxTree = CSharpSyntaxTree.ParseText(source);
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [syntaxTree],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            var driver = CSharpGeneratorDriver.Create(new ServiceRegistrationGenerator());
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            var errors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+            errors.Length.ShouldBe(1);
+            errors[0].Id.ShouldBe("SG007");
+            errors[0].GetMessage().ShouldContain("IEquatable");
+            errors[0].GetMessage().ShouldContain("ExplicitDerived");
+            var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
+            generatedCode.ShouldContain("services.AddTransient(typeof(global::TestNamespace.IChild<>), typeof(global::TestNamespace.Derived<>));");
+            generatedCode.ShouldContain("services.AddTransient(typeof(global::TestNamespace.IBase<>), typeof(global::TestNamespace.Derived<>));");
+            generatedCode.ShouldContain("services.AddScoped<IEquatable<ExplicitBase>, ExplicitDerived>();");
+            generatedCode.Split('\n').Count(line => line.TrimStart().StartsWith("services.Add")).ShouldBe(3);
+            outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        }
+
+        [Fact]
+        public void Test_Execute_AllInterfaces_ReportsUnsupportedInheritedGenericMapping()
+        {
+            var source = @"
+                using Skanr.Attributes;
+
+                namespace TestNamespace
+                {
+                    public interface IBase<T> { }
+                    public interface IChild<T> : IBase<System.Collections.Generic.List<T>> { }
+                    [TransientService(RegistrationMode.AllInterfaces)]
+                    public class Service<T> : IChild<T> { }
+                }
+            ";
+            var syntaxTree = CSharpSyntaxTree.ParseText(source);
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [syntaxTree],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            var driver = CSharpGeneratorDriver.Create(new ServiceRegistrationGenerator());
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            var diagnostic = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Single();
+            diagnostic.Id.ShouldBe("SG007");
+            diagnostic.GetMessage().ShouldContain("IBase");
+            var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
+            generatedCode.ShouldContain("services.AddTransient(typeof(global::TestNamespace.IChild<>), typeof(global::TestNamespace.Service<>));");
+            generatedCode.ShouldNotContain("IBase");
+            outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        }
+
+        [Fact]
+        public void Test_Execute_AllInterfaces_ReportsInaccessibleInheritedInterface()
+        {
+            var externalTree = CSharpSyntaxTree.ParseText(@"
+                namespace External
+                {
+                    internal interface IHidden { }
+                    internal class Hidden { }
+                    public interface IWrapped<T> { }
+                    public class Base : IHidden, IWrapped<Hidden> { }
+                }
+            ");
+            var externalCompilation = CSharpCompilation.Create("ExternalAssembly",
+                [externalTree],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            using var stream = new MemoryStream();
+            var emitResult = externalCompilation.Emit(stream);
+            emitResult.Success.ShouldBeTrue(string.Join(Environment.NewLine, emitResult.Diagnostics));
+
+            var source = @"
+                using Skanr.Attributes;
+
+                namespace TestNamespace
+                {
+                    public interface IVisible { }
+                    [TransientService(RegistrationMode.AllInterfaces)]
+                    public class Service : External.Base, IVisible { }
+                }
+            ";
+            var syntaxTree = CSharpSyntaxTree.ParseText(source);
+            var references = GetMetadataReferences().Append(MetadataReference.CreateFromImage(stream.ToArray()));
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [syntaxTree],
+                references,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            var driver = CSharpGeneratorDriver.Create(new ServiceRegistrationGenerator());
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            var errors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+            errors.Length.ShouldBe(2);
+            errors.All(d => d.Id == "SG008" && d.Location.SourceTree == syntaxTree).ShouldBeTrue();
+            errors.Any(d => d.GetMessage().Contains("IHidden")).ShouldBeTrue();
+            errors.Any(d => d.GetMessage().Contains("IWrapped")).ShouldBeTrue();
+            var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
+            generatedCode.ShouldContain("services.AddTransient<IVisible, Service>();");
+            generatedCode.ShouldNotContain("IHidden");
+            generatedCode.ShouldNotContain("IWrapped");
+            outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        }
+
+        [Fact]
         public void Test_Execute_OpenGenericServices_GeneratesUsableRegistrations()
         {
             var source = @"
