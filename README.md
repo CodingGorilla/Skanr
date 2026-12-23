@@ -108,6 +108,7 @@ Skanr provides several attributes to control the DI registration of your classes
 - `TransientServiceAttribute`: Registers the class with a transient lifetime.
 
 Only these built-in attributes are supported. Applying a custom attribute derived from one of them produces an `SG006` error.
+Abstract, static, or inaccessible implementation classes (including file-local classes) produce an `SG009` error and are not registered.
 
 ### Registration modes
 

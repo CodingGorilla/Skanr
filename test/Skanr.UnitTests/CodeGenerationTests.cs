@@ -84,7 +84,64 @@ namespace Skanr.UnitTests
             generatedTrees.Count.ShouldBe(2);
             var generatedCode = generatedTrees[1].ToString();
             generatedCode.ShouldContain("public static partial class SkanrServiceRegistration");
-            generatedCode.ShouldContain("services.AddTransient<ITestService, TestService>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.ITestService, global::TestNamespace.TestService>();");
+        }
+
+        [Fact]
+        public void Test_Execute_SameTypeNamesInDifferentNamespaces_GeneratesCompilableRegistrations()
+        {
+            var source = @"
+                using Skanr.Attributes;
+
+                namespace First
+                {
+                    public interface IService { }
+                    [TransientService] public class Service : IService { }
+                }
+                namespace Second
+                {
+                    public interface IService { }
+                    [ScopedService] public class Service : IService { }
+                }
+            ";
+
+            AssertGeneratedRegistrationsCompile(source,
+                "services.AddTransient<global::First.IService, global::First.Service>();",
+                "services.AddScoped<global::Second.IService, global::Second.Service>();");
+        }
+
+        [Fact]
+        public void Test_Execute_ClosedGenericWithCrossNamespaceTypeArgument_GeneratesCompilableRegistration()
+        {
+            var source = @"
+                using Skanr.Attributes;
+
+                namespace Contracts { public interface IRepository<T> { } }
+                namespace Models { public class Customer { } }
+                namespace Services
+                {
+                    [TransientService]
+                    public class Repository : Contracts.IRepository<Models.Customer> { }
+                }
+            ";
+
+            AssertGeneratedRegistrationsCompile(source,
+                "services.AddTransient<global::Contracts.IRepository<global::Models.Customer>, global::Services.Repository>();");
+        }
+
+        [Fact]
+        public void Test_Execute_GlobalNamespaceTypes_GeneratesCompilableRegistration()
+        {
+            var source = @"
+                using Skanr.Attributes;
+
+                public interface IServiceCollection { }
+                public interface IService { }
+                [SingletonService] public class Service : IService { }
+            ";
+
+            AssertGeneratedRegistrationsCompile(source,
+                "services.AddSingleton<global::IService, global::Service>();");
         }
 
         [Theory]
@@ -142,7 +199,7 @@ namespace Skanr.UnitTests
             diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
             var generatedCode = outputCompilation.SyntaxTrees.Skip(2).Single().ToString();
             generatedCode.ShouldContain($"namespace {expectedNamespace};");
-            generatedCode.ShouldContain("services.AddTransient<IService, TestService>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.IService, global::TestNamespace.TestService>();");
             outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
         }
 
@@ -213,8 +270,8 @@ namespace Skanr.UnitTests
             diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
             var generatedCode = outputCompilation.SyntaxTrees.Skip(2).Single().ToString();
             generatedCode.Split('\n')
-                .Count(line => line.Trim() == "services.AddTransient<IService, TestService>();").ShouldBe(1);
-            generatedCode.ShouldContain("services.AddScoped<NewService, NewService>();");
+                .Count(line => line.Trim() == "services.AddTransient<global::TestNamespace.IService, global::TestNamespace.TestService>();").ShouldBe(1);
+            generatedCode.ShouldContain("services.AddScoped<global::TestNamespace.NewService, global::TestNamespace.NewService>();");
             outputCompilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
         }
 
@@ -261,10 +318,10 @@ namespace Skanr.UnitTests
             diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
             var generatedCode = outputCompilation.SyntaxTrees.Skip(2).Single().ToString();
             var registrationCount = generatedCode.Split('\n')
-                .Count(line => line.Trim() == "services.AddTransient<ITestService, TestService>();");
+                .Count(line => line.Trim() == "services.AddTransient<global::TestNamespace.ITestService, global::TestNamespace.TestService>();");
             registrationCount.ShouldBe(1);
             var singletonRegistrationCount = generatedCode.Split('\n')
-                .Count(line => line.Trim() == "services.AddSingleton<ITestService, TestService>();");
+                .Count(line => line.Trim() == "services.AddSingleton<global::TestNamespace.ITestService, global::TestNamespace.TestService>();");
             singletonRegistrationCount.ShouldBe(1);
         }
 
@@ -310,10 +367,10 @@ namespace Skanr.UnitTests
 
             diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
             var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
-            generatedCode.ShouldContain("services.AddTransient<IService, ServiceWithInterface>();");
-            generatedCode.ShouldContain("services.AddSingleton<ServiceWithoutInterface, ServiceWithoutInterface>();");
-            generatedCode.ShouldNotContain("IEquatable<ServiceWithInterface>");
-            generatedCode.ShouldContain("services.AddScoped<IEquatable<ExplicitEquatable>, ExplicitEquatable>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.IService, global::TestNamespace.ServiceWithInterface>();");
+            generatedCode.ShouldContain("services.AddSingleton<global::TestNamespace.ServiceWithoutInterface, global::TestNamespace.ServiceWithoutInterface>();");
+            generatedCode.ShouldNotContain("IEquatable<global::TestNamespace.ServiceWithInterface>");
+            generatedCode.ShouldContain("services.AddScoped<global::System.IEquatable<global::TestNamespace.ExplicitEquatable>, global::TestNamespace.ExplicitEquatable>();");
             generatedCode.Split('\n').Count(line => line.TrimStart().StartsWith("services.Add")).ShouldBe(3);
             outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
         }
@@ -348,7 +405,7 @@ namespace Skanr.UnitTests
             diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
             var generatedCode = outputCompilation.SyntaxTrees.Skip(2).Single().ToString();
             var registrationCount = generatedCode.Split('\n')
-                .Count(line => line.Trim() == "services.AddTransient<IService, TestService>();");
+                .Count(line => line.Trim() == "services.AddTransient<global::TestNamespace.IService, global::TestNamespace.TestService>();");
             registrationCount.ShouldBe(1);
             outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
         }
@@ -399,8 +456,8 @@ namespace Skanr.UnitTests
             source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length)
                 .ShouldBe($"Custom.{attributeName}");
             var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
-            generatedCode.ShouldContain("services.AddScoped<IService, TestService>();");
-            generatedCode.ShouldContain("services.AddTransient<IOtherService, OtherService>();");
+            generatedCode.ShouldContain("services.AddScoped<global::TestNamespace.IService, global::TestNamespace.TestService>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.IOtherService, global::TestNamespace.OtherService>();");
             generatedCode.Split('\n').Count(line => line.TrimStart().StartsWith("services.Add")).ShouldBe(2);
             outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
         }
@@ -439,6 +496,105 @@ namespace Skanr.UnitTests
             secondSource.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length)
                 .ShouldBe("CustomService");
             outputCompilation.SyntaxTrees.Count().ShouldBe(2);
+        }
+
+        [Fact]
+        public void Test_Execute_InvalidImplementations_ReportAttributeDiagnosticsAndKeepValidRegistrations()
+        {
+            var source = @"
+                using Skanr.Attributes;
+
+                namespace TestNamespace
+                {
+                    public interface IService { }
+
+                    [TransientService, SingletonService]
+                    public abstract class AbstractService : IService { }
+
+                    [ScopedService]
+                    public static class StaticService { }
+
+                    public class Container
+                    {
+                        [TransientService] private class PrivateService : IService { }
+                        private class HiddenContainer
+                        {
+                            [SingletonService] public class HiddenService : IService { }
+                        }
+                        [ScopedService] internal class InternalNestedService : IService { }
+                    }
+
+                    [ScopedService] internal class InternalService : IService { }
+                    [TransientService] file class FileService : IService { }
+                    file class FileContainer
+                    {
+                        [TransientService] public class FileNestedService : IService { }
+                    }
+                }
+            ";
+            var syntaxTree = CSharpSyntaxTree.ParseText(source);
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [syntaxTree],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            var driver = CSharpGeneratorDriver.Create(new ServiceRegistrationGenerator());
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            var errors = diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
+            errors.Length.ShouldBe(7);
+            errors.All(diagnostic => diagnostic.Id == "SG009" && diagnostic.Location.SourceTree == syntaxTree).ShouldBeTrue();
+
+            var expected = new[]
+            {
+                (Type: "AbstractService", Reason: "abstract", Attribute: "TransientService"),
+                (Type: "AbstractService", Reason: "abstract", Attribute: "SingletonService"),
+                (Type: "StaticService", Reason: "static", Attribute: "ScopedService"),
+                (Type: "PrivateService", Reason: "accessible", Attribute: "TransientService"),
+                (Type: "HiddenService", Reason: "accessible", Attribute: "SingletonService"),
+                (Type: "FileService", Reason: "accessible", Attribute: "TransientService"),
+                (Type: "FileNestedService", Reason: "accessible", Attribute: "TransientService")
+            };
+            foreach(var item in expected)
+            {
+                var diagnostic = errors.Single(error =>
+                    error.GetMessage().Contains(item.Type) &&
+                    source.Substring(error.Location.SourceSpan.Start, error.Location.SourceSpan.Length) == item.Attribute);
+                diagnostic.GetMessage().ShouldContain(item.Reason);
+            }
+
+            var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
+            generatedCode.ShouldContain("services.AddScoped<global::TestNamespace.IService, global::TestNamespace.InternalService>();");
+            generatedCode.ShouldContain("services.AddScoped<global::TestNamespace.IService, global::TestNamespace.Container.InternalNestedService>();");
+            generatedCode.Split('\n').Count(line => line.TrimStart().StartsWith("services.Add")).ShouldBe(2);
+            outputCompilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        }
+
+        [Fact]
+        public void Test_Execute_OnlyInvalidImplementation_ReportsErrorWithoutGeneratedSource()
+        {
+            var source = @"
+                using Skanr.Attributes;
+                namespace TestNamespace
+                {
+                    [TransientService] public abstract class AbstractService { }
+                }
+            ";
+            var syntaxTree = CSharpSyntaxTree.ParseText(source);
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [syntaxTree],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+            var driver = CSharpGeneratorDriver.Create(new ServiceRegistrationGenerator());
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            var error = diagnostics.Single(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+            error.Id.ShouldBe("SG009");
+            error.Location.SourceTree.ShouldBe(syntaxTree);
+            source.Substring(error.Location.SourceSpan.Start, error.Location.SourceSpan.Length).ShouldBe("TransientService");
+            outputCompilation.SyntaxTrees.Count().ShouldBe(1);
         }
 
         [Fact]
@@ -486,16 +642,16 @@ namespace Skanr.UnitTests
 
             diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
             var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
-            generatedCode.ShouldContain("services.AddTransient<ILeft, Service>();");
-            generatedCode.ShouldContain("services.AddTransient<IRight, Service>();");
-            generatedCode.ShouldContain("services.AddTransient<IBase, Service>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.ILeft, global::TestNamespace.Service>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.IRight, global::TestNamespace.Service>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.IBase, global::TestNamespace.Service>();");
             generatedCode.Split('\n')
-                .Count(line => line.Trim() == "services.AddTransient<IRoot, Service>();").ShouldBe(1);
-            generatedCode.ShouldContain("services.AddScoped<IBase, OnlyBase>();");
-            generatedCode.ShouldContain("services.AddScoped<IRoot, OnlyBase>();");
-            generatedCode.ShouldContain("services.AddScoped<ILeft, FirstService>();");
-            generatedCode.ShouldContain("services.AddSingleton<ILeft, AutoService>();");
-            generatedCode.ShouldContain("services.AddTransient<FallbackService, FallbackService>();");
+                .Count(line => line.Trim() == "services.AddTransient<global::TestNamespace.IRoot, global::TestNamespace.Service>();").ShouldBe(1);
+            generatedCode.ShouldContain("services.AddScoped<global::TestNamespace.IBase, global::TestNamespace.OnlyBase>();");
+            generatedCode.ShouldContain("services.AddScoped<global::TestNamespace.IRoot, global::TestNamespace.OnlyBase>();");
+            generatedCode.ShouldContain("services.AddScoped<global::TestNamespace.ILeft, global::TestNamespace.FirstService>();");
+            generatedCode.ShouldContain("services.AddSingleton<global::TestNamespace.ILeft, global::TestNamespace.AutoService>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.FallbackService, global::TestNamespace.FallbackService>();");
             generatedCode.ShouldContain("services.AddSingleton(typeof(global::TestNamespace.IGenericChild<>), typeof(global::TestNamespace.GenericService<>));");
             generatedCode.ShouldContain("services.AddSingleton(typeof(global::TestNamespace.IGenericRoot<>), typeof(global::TestNamespace.GenericService<>));");
             generatedCode.ShouldContain("services.AddSingleton(typeof(global::TestNamespace.IGenericBase<>), typeof(global::TestNamespace.GenericService<>));");
@@ -544,7 +700,7 @@ namespace Skanr.UnitTests
             var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
             generatedCode.ShouldContain("services.AddTransient(typeof(global::TestNamespace.IChild<>), typeof(global::TestNamespace.Derived<>));");
             generatedCode.ShouldContain("services.AddTransient(typeof(global::TestNamespace.IBase<>), typeof(global::TestNamespace.Derived<>));");
-            generatedCode.ShouldContain("services.AddScoped<IEquatable<ExplicitBase>, ExplicitDerived>();");
+            generatedCode.ShouldContain("services.AddScoped<global::System.IEquatable<global::TestNamespace.ExplicitBase>, global::TestNamespace.ExplicitDerived>();");
             generatedCode.Split('\n').Count(line => line.TrimStart().StartsWith("services.Add")).ShouldBe(3);
             outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
         }
@@ -629,7 +785,7 @@ namespace Skanr.UnitTests
             errors.Any(d => d.GetMessage().Contains("IHidden")).ShouldBeTrue();
             errors.Any(d => d.GetMessage().Contains("IWrapped")).ShouldBeTrue();
             var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
-            generatedCode.ShouldContain("services.AddTransient<IVisible, Service>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.IVisible, global::TestNamespace.Service>();");
             generatedCode.ShouldNotContain("IHidden");
             generatedCode.ShouldNotContain("IWrapped");
             outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
@@ -704,7 +860,7 @@ namespace Skanr.UnitTests
             generatedCode.ShouldContain("services.AddScoped(typeof(global::TestNamespace.IConstrained<>), typeof(global::TestNamespace.Constrained<>));");
             generatedCode.ShouldContain("services.AddTransient(typeof(global::TestNamespace.IRecord<>), typeof(global::TestNamespace.GenericRecord<>));");
             generatedCode.ShouldContain("services.AddTransient(typeof(global::TestNamespace.Container.INested<>), typeof(global::TestNamespace.Container.Nested<>));");
-            generatedCode.ShouldContain("services.AddScoped<IRepository<int>, ClosedRepository>();");
+            generatedCode.ShouldContain("services.AddScoped<global::TestNamespace.IRepository<int>, global::TestNamespace.ClosedRepository>();");
             outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
 
             using var stream = new MemoryStream();
@@ -826,7 +982,7 @@ namespace Skanr.UnitTests
             diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Single().Id.ShouldBe("SG007");
             var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
             generatedCode.ShouldContain("services.AddTransient(typeof(global::TestNamespace.IValid<>), typeof(global::TestNamespace.Repository<>));");
-            generatedCode.ShouldContain("services.AddScoped<OtherService, OtherService>();");
+            generatedCode.ShouldContain("services.AddScoped<global::TestNamespace.OtherService, global::TestNamespace.OtherService>();");
             generatedCode.ShouldNotContain("IInvalid");
             outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
         }
@@ -907,7 +1063,7 @@ namespace Skanr.UnitTests
             generatedTrees.Count.ShouldBe(2);
             var generatedCode = generatedTrees[1].ToString();
             generatedCode.ShouldContain("public static partial class SkanrServiceRegistration");
-            generatedCode.ShouldContain("services.AddTransient<ITestService, TestService>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.ITestService, global::TestNamespace.TestService>();");
         }
 
         [Fact]
@@ -957,7 +1113,7 @@ namespace Skanr.UnitTests
             generatedTrees.Count.ShouldBe(2);
             var generatedCode = generatedTrees[1].ToString();
             generatedCode.ShouldContain("public static partial class SkanrServiceRegistration");
-            generatedCode.ShouldContain("services.AddScoped<ITestService, TestService>();");
+            generatedCode.ShouldContain("services.AddScoped<global::TestNamespace.ITestService, global::TestNamespace.TestService>();");
         }
 
         [Fact]
@@ -1007,7 +1163,7 @@ namespace Skanr.UnitTests
             generatedTrees.Count.ShouldBe(2);
             var generatedCode = generatedTrees[1].ToString();
             generatedCode.ShouldContain("public static partial class SkanrServiceRegistration");
-            generatedCode.ShouldContain("services.AddSingleton<ITestService, TestService>();");
+            generatedCode.ShouldContain("services.AddSingleton<global::TestNamespace.ITestService, global::TestNamespace.TestService>();");
         }
 
         [Fact]
@@ -1060,8 +1216,8 @@ namespace Skanr.UnitTests
             generatedTrees.Count.ShouldBe(2);
             var generatedCode = generatedTrees[1].ToString();
             generatedCode.ShouldContain("public static partial class SkanrServiceRegistration");
-            generatedCode.ShouldContain("services.AddTransient<ITestService2, TestService>();");
-            generatedCode.ShouldNotContain("services.AddTransient<ITestService, TestService>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.ITestService2, global::TestNamespace.TestService>();");
+            generatedCode.ShouldNotContain("services.AddTransient<global::TestNamespace.ITestService, global::TestNamespace.TestService>();");
         }
 
         [Fact]
@@ -1114,8 +1270,8 @@ namespace Skanr.UnitTests
             generatedTrees.Count.ShouldBe(2);
             var generatedCode = generatedTrees[1].ToString();
             generatedCode.ShouldContain("public static partial class SkanrServiceRegistration");
-            generatedCode.ShouldContain("services.AddTransient<ITestService2, TestService>();");
-            generatedCode.ShouldNotContain("services.AddTransient<ITestService, TestService>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.ITestService2, global::TestNamespace.TestService>();");
+            generatedCode.ShouldNotContain("services.AddTransient<global::TestNamespace.ITestService, global::TestNamespace.TestService>();");
         }
 
         [Fact]
@@ -1168,8 +1324,8 @@ namespace Skanr.UnitTests
             generatedTrees.Count.ShouldBe(2);
             var generatedCode = generatedTrees[1].ToString();
             generatedCode.ShouldContain("public static partial class SkanrServiceRegistration");
-            generatedCode.ShouldContain("services.AddTransient<ITestService2, TestService>();");
-            generatedCode.ShouldContain("services.AddTransient<ITestService, TestService>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.ITestService2, global::TestNamespace.TestService>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.ITestService, global::TestNamespace.TestService>();");
         }
 
         [Fact]
@@ -1222,8 +1378,8 @@ namespace Skanr.UnitTests
             generatedTrees.Count.ShouldBe(2);
             var generatedCode = generatedTrees[1].ToString();
             generatedCode.ShouldContain("public static partial class SkanrServiceRegistration");
-            generatedCode.ShouldContain("services.AddTransient<ITestService2, TestService>();");
-            generatedCode.ShouldContain("services.AddTransient<ITestService, TestService>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.ITestService2, global::TestNamespace.TestService>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.ITestService, global::TestNamespace.TestService>();");
         }
 
         [Fact]
@@ -1276,9 +1432,9 @@ namespace Skanr.UnitTests
             generatedTrees.Count.ShouldBe(2);
             var generatedCode = generatedTrees[1].ToString();
             generatedCode.ShouldContain("public static partial class SkanrServiceRegistration");
-            generatedCode.ShouldContain("services.AddTransient<TestService, TestService>();");
-            generatedCode.ShouldNotContain("services.AddTransient<ITestService2, TestService>();");
-            generatedCode.ShouldNotContain("services.AddTransient<ITestService, TestService>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.TestService, global::TestNamespace.TestService>();");
+            generatedCode.ShouldNotContain("services.AddTransient<global::TestNamespace.ITestService2, global::TestNamespace.TestService>();");
+            generatedCode.ShouldNotContain("services.AddTransient<global::TestNamespace.ITestService, global::TestNamespace.TestService>();");
         }
 
         [Fact]
@@ -1331,9 +1487,9 @@ namespace Skanr.UnitTests
             generatedTrees.Count.ShouldBe(2);
             var generatedCode = generatedTrees[1].ToString();
             generatedCode.ShouldContain("public static partial class SkanrServiceRegistration");
-            generatedCode.ShouldContain("services.AddTransient<TestService, TestService>();");
-            generatedCode.ShouldNotContain("services.AddTransient<ITestService2, TestService>();");
-            generatedCode.ShouldNotContain("services.AddTransient<ITestService, TestService>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.TestService, global::TestNamespace.TestService>();");
+            generatedCode.ShouldNotContain("services.AddTransient<global::TestNamespace.ITestService2, global::TestNamespace.TestService>();");
+            generatedCode.ShouldNotContain("services.AddTransient<global::TestNamespace.ITestService, global::TestNamespace.TestService>();");
         }
 
 
@@ -1368,9 +1524,9 @@ namespace Skanr.UnitTests
 
             diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
             var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
-            generatedCode.ShouldContain($"services.Add{lifetime}<ISecond, TestService>();");
-            generatedCode.ShouldContain($"services.Add{lifetime}<IThird, TestService>();");
-            generatedCode.ShouldNotContain($"services.Add{lifetime}<IFirst, TestService>();");
+            generatedCode.ShouldContain($"services.Add{lifetime}<global::TestNamespace.ISecond, global::TestNamespace.TestService>();");
+            generatedCode.ShouldContain($"services.Add{lifetime}<global::TestNamespace.IThird, global::TestNamespace.TestService>();");
+            generatedCode.ShouldNotContain($"services.Add{lifetime}<global::TestNamespace.IFirst, global::TestNamespace.TestService>();");
             generatedCode.Split('\n').Count(line => line.TrimStart().StartsWith("services.Add")).ShouldBe(2);
             outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
         }
@@ -1429,10 +1585,10 @@ namespace Skanr.UnitTests
             generatedTrees.Count.ShouldBe(2);
             var generatedCode = generatedTrees[1].ToString();
             generatedCode.ShouldContain("public static partial class SkanrServiceRegistration");
-            generatedCode.ShouldContain("services.AddTransient<IBaseService, TestService>();");
-            generatedCode.ShouldNotContain("services.AddTransient<TestService, TestService>();");
-            generatedCode.ShouldNotContain("services.AddTransient<ITestService2, TestService>();");
-            generatedCode.ShouldNotContain("services.AddTransient<ITestService, TestService>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.IBaseService, global::TestNamespace.TestService>();");
+            generatedCode.ShouldNotContain("services.AddTransient<global::TestNamespace.TestService, global::TestNamespace.TestService>();");
+            generatedCode.ShouldNotContain("services.AddTransient<global::TestNamespace.ITestService2, global::TestNamespace.TestService>();");
+            generatedCode.ShouldNotContain("services.AddTransient<global::TestNamespace.ITestService, global::TestNamespace.TestService>();");
         }
 
         [Fact]
@@ -1489,10 +1645,10 @@ namespace Skanr.UnitTests
             generatedTrees.Count.ShouldBe(2);
             var generatedCode = generatedTrees[1].ToString();
             generatedCode.ShouldContain("public static partial class SkanrServiceRegistration");
-            generatedCode.ShouldContain("services.AddTransient<IBaseService, TestService>();");
-            generatedCode.ShouldNotContain("services.AddTransient<TestService, TestService>();");
-            generatedCode.ShouldNotContain("services.AddTransient<ITestService2, TestService>();");
-            generatedCode.ShouldNotContain("services.AddTransient<ITestService, TestService>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.IBaseService, global::TestNamespace.TestService>();");
+            generatedCode.ShouldNotContain("services.AddTransient<global::TestNamespace.TestService, global::TestNamespace.TestService>();");
+            generatedCode.ShouldNotContain("services.AddTransient<global::TestNamespace.ITestService2, global::TestNamespace.TestService>();");
+            generatedCode.ShouldNotContain("services.AddTransient<global::TestNamespace.ITestService, global::TestNamespace.TestService>();");
         }
 
         [Fact]
@@ -1542,10 +1698,31 @@ namespace Skanr.UnitTests
             generatedTrees.Count.ShouldBe(2);
             var generatedCode = generatedTrees[1].ToString();
             generatedCode.ShouldContain("#if MY_FEATURE");
-            generatedCode.ShouldContain("services.AddTransient<ITestService, TestService>();");
+            generatedCode.ShouldContain("services.AddTransient<global::TestNamespace.ITestService, global::TestNamespace.TestService>();");
             generatedCode.ShouldContain("#endif");
         }
 
+
+        private static void AssertGeneratedRegistrationsCompile(string source, params string[] expectedRegistrations)
+        {
+            var syntaxTree = CSharpSyntaxTree.ParseText(source);
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [syntaxTree],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            var driver = CSharpGeneratorDriver.Create(new ServiceRegistrationGenerator());
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+            outputCompilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+            var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
+            foreach(var registration in expectedRegistrations)
+            {
+                generatedCode.ShouldContain(registration);
+            }
+        }
 
         private sealed class TestServiceCollection : List<ServiceDescriptor>, IServiceCollection
         {
@@ -1613,8 +1790,8 @@ namespace Skanr.UnitTests
             generatedTrees.Count.ShouldBe(2);
             var generatedCode = generatedTrees[1].ToString();
             generatedCode.ShouldContain("public static partial class SkanrServiceRegistration");
-            generatedCode.ShouldContain("services.AddTransient<IFakeInterface, TestService>();");
-            generatedCode.ShouldContain("using global::Skanr.UnitTests.Fakes;");
+            generatedCode.ShouldContain("services.AddTransient<global::Skanr.UnitTests.Fakes.IFakeInterface, global::TestNamespace.TestService>();");
+            generatedCode.ShouldNotContain("using global::Skanr.UnitTests.Fakes;");
         }
     }
 }

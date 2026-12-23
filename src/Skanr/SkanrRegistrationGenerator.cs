@@ -85,6 +85,26 @@ namespace Skanr
                             continue;
                         }
 
+                        var implementationIssue = symbol.IsStatic
+                            ? "it is static"
+                            : symbol.IsAbstract
+                                ? "it is abstract"
+                                : !compilation.IsSymbolAccessibleWithin(symbol, compilation.Assembly) || IsFileLocalOrNestedInFileLocalType(symbol)
+                                    ? "it is not accessible to generated code"
+                                    : null;
+                        if(implementationIssue != null)
+                        {
+                            var location = injectableAttr.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken).GetLocation()
+                                           ?? classDecl.GetLocation();
+                            context.ReportDiagnostic(Diagnostic.Create(
+                                new DiagnosticDescriptor(
+                                    "SG009", "Invalid service implementation",
+                                    "Cannot register implementation '{0}': {1}.",
+                                    "Skanr", DiagnosticSeverity.Error, true),
+                                location, symbol.ToDisplayString(), implementationIssue));
+                            continue;
+                        }
+
                         context.ReportDiagnostic(Diagnostic.Create(
                             new DiagnosticDescriptor(
                                 "SG002", "Found injectable service", $"Found {injectableAttr.AttributeClass.Name} on {symbol.Name}",
@@ -193,6 +213,19 @@ namespace Skanr
             var code = cg.ToString();
 
             context.AddSource("SkanrRegistrations.g.cs", SourceText.From(code, Encoding.UTF8));
+        }
+
+        private static bool IsFileLocalOrNestedInFileLocalType(INamedTypeSymbol symbol)
+        {
+            for(var current = symbol; current != null; current = current.ContainingType)
+            {
+                if(current.IsFileLocal)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static bool TryGetOpenGenericRegistration(INamedTypeSymbol serviceType, INamedTypeSymbol implementationType, out bool isOpenGeneric)
