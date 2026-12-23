@@ -29,6 +29,9 @@ jobs:
     - name: Build Skanr.Attributes
       run: dotnet build src/Skanr.Attributes/Skanr.Attributes.csproj --no-restore --configuration Release
 
+    - name: Build Skanr.Conventions
+      run: dotnet build src/Skanr.Conventions/Skanr.Conventions.csproj --no-restore --configuration Release
+
     - name: Build Skanr
       run: dotnet build src/Skanr/Skanr.csproj --no-restore --configuration Release
 
@@ -37,6 +40,9 @@ jobs:
 
     - name: Pack Skanr.Attributes NuGet package
       run: dotnet pack src/Skanr.Attributes/Skanr.Attributes.csproj --configuration Release --no-build -o ./nupkg
+
+    - name: Pack Skanr.Conventions NuGet package
+      run: dotnet pack src/Skanr.Conventions/Skanr.Conventions.csproj --configuration Release --no-build -o ./nupkg
 
     - name: Pack Skanr NuGet package
       run: dotnet pack src/Skanr/Skanr.csproj --configuration Release --no-build -o ./nupkg

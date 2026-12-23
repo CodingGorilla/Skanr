@@ -7,6 +7,7 @@ A C# source generator that automates Dependency Injection (DI) registration by s
 - [Installation](#installation)
 - [Usage](#usage)
 - [Attributes](#attributes)
+- [Convention scanning](#convention-scanning)
 - [License](#license)
 
 ## Description
@@ -222,6 +223,63 @@ namespace Skanr.AspNetWebAPI
     }
 }
 ```
+
+## Convention scanning
+
+Convention scanning is opt-in. Add `Skanr.Conventions` alongside the packages above:
+
+```xml
+<PackageReference Include="Skanr.Conventions" Version="1.4.0" />
+```
+
+Declare one or more assembly-level `ScanServices` attributes. Each rule requires a convention and a lifetime:
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Skanr.Conventions;
+
+[assembly: ScanServices(ScanConvention.MatchingInterface, ServiceLifetime.Scoped,
+    Namespace = "MyApp.Repositories")]
+[assembly: ScanServices(ScanConvention.AllTypesOf, ServiceLifetime.Singleton,
+    typeof(MyApp.IPlugin))]
+[assembly: ScanServices(ScanConvention.ImplementationsClosing, ServiceLifetime.Transient,
+    typeof(MyApp.IHandler<>))]
+```
+
+Each rule scans the current assembly. To share additional assemblies across rules, declare marker types from those assemblies:
+
+```csharp
+[assembly: ScanAssembly(typeof(ExternalServices.AssemblyMarker))]
+[assembly: ScanAssembly(typeof(OtherServices.AssemblyMarker))]
+```
+
+By default, each rule scans the shared assemblies. A nonempty `Assemblies` list replaces the shared assemblies for that rule:
+
+```csharp
+[assembly: ScanServices(ScanConvention.Self, ServiceLifetime.Transient,
+    Assemblies = new[] { typeof(SpecificServices.AssemblyMarker) })]
+```
+
+The current assembly is always scanned. To scan only it, set `Assemblies` to a marker type from the current assembly. An omitted or empty list uses the shared assemblies. Repeated markers for the same assembly are deduplicated.
+
+The optional `Namespace` filter matches that namespace and its descendants. Scanning considers concrete classes and record classes accessible to the generated code; abstract, static, private, and file-local implementations are excluded. Without any `ScanServices` attributes, no convention scanning occurs.
+
+Available conventions:
+
+- `MatchingInterface`: register each class against implemented interfaces named `I` followed by the class name.
+- `AllInterfaces`: register each class against its implemented interfaces, including inherited interfaces, except the interfaces listed below.
+- `Self`: register each class as itself.
+- `AllTypesOf`: provide a closed interface or class type. Matching interface implementations are registered as that interface; matching class descendants are registered as themselves.
+- `ImplementationsClosing`: provide an open generic interface such as `typeof(IHandler<>)`. Each matching closed interface, such as `IHandler<Order>`, is registered against its implementation.
+
+`MatchingInterface` and `AllInterfaces` ignore these interfaces during automatic discovery:
+`IDisposable`, `IAsyncDisposable`, `IEnumerable`, `IEnumerator`, `IEnumerable<T>`, `IEnumerator<T>`,
+`IAsyncEnumerable<T>`, `IAsyncEnumerator<T>`, `IComparable`, `IComparable<T>`, and `IEquatable<T>`.
+Other system interfaces remain eligible. These interfaces can still be selected explicitly with `AllTypesOf` or `ImplementationsClosing`.
+
+Open-generic registrations have the same mapping restrictions described above. Invalid rules produce `SG010`; unsupported generic mappings produce `SG007`.
+
+Rules that register the same service conflict by default. To permit different implementations of the same service, set `AllowMultipleRegistrations = true` on every participating rule. Duplicate service/implementation pairs and conflicts with explicit service attributes always produce `SG011`.
 
 ## License
 

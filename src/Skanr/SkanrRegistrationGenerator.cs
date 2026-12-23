@@ -12,7 +12,7 @@ using Skanr.Attributes;
 namespace Skanr
 {
     [Generator]
-    public class ServiceRegistrationGenerator : IIncrementalGenerator
+    public partial class ServiceRegistrationGenerator : IIncrementalGenerator
     {
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
@@ -195,6 +195,8 @@ namespace Skanr
                     }
                 }
             }
+
+            AddConventionRegistrations(compilation, context, registrations);
 
             if(!registrations.Any())
             {
