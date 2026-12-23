@@ -6,7 +6,46 @@ Skanr generates .NET dependency injection (DI) registrations at compile time. Un
 
 Version 1.4.0 adds opt-in convention scanning alongside attribute-based registration.
 
+## Before and after
+
+Without Skanr, every service is registered by hand, and each new service means another line to remember:
+
+```csharp
+builder.Services.AddSingleton<IClock, Clock>();
+builder.Services.AddScoped<IOrderService, OrderService>();
+builder.Services.AddScoped<IOrderRepository, OrderRepository>();
+builder.Services.AddTransient<IEmailSender, EmailSender>();
+// ...and another line for every new service
+```
+
+With Skanr, each class is marked once, where it is defined, and one call registers them all. The registrations are generated at compile time:
+
+```csharp
+[SingletonService]
+public class Clock : IClock { }
+
+[ScopedService]
+public class OrderService : IOrderService { }
+
+[ScopedService]
+public class OrderRepository : IOrderRepository { }
+
+[TransientService]
+public class EmailSender : IEmailSender { }
+```
+
+```csharp
+builder.Services.RegisterServices();
+```
+
+With [convention scanning](#convention-scanning), classes that follow a naming pattern need no attributes at all:
+
+```csharp
+[assembly: ScanServices(ScanConvention.MatchingInterface, ServiceLifetime.Scoped)]
+```
+
 ## Table of Contents
+- [Before and after](#before-and-after)
 - [Description](#description)
 - [Project links](#project-links)
 - [Installation](#installation)
