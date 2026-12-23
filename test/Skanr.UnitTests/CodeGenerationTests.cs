@@ -136,6 +136,91 @@ namespace Skanr.UnitTests
             singletonRegistrationCount.ShouldBe(1);
         }
 
+        [Theory]
+        [InlineData("record")]
+        [InlineData("record class")]
+        public void Test_Execute_RecordClass_RegistersDeclaredInterfaceOrSelf(string declaration)
+        {
+            var source = $@"
+                using Skanr.Attributes;
+
+                namespace TestNamespace
+                {{
+                    [TransientService(RegistrationMode.AllInterfaces)]
+                    public {declaration} ServiceWithInterface : IService
+                    {{
+                    }}
+
+                    [SingletonService]
+                    public {declaration} ServiceWithoutInterface
+                    {{
+                    }}
+
+                    [ScopedService(RegistrationMode.AllInterfaces)]
+                    public {declaration} ExplicitEquatable : System.IEquatable<ExplicitEquatable>
+                    {{
+                    }}
+
+                    public interface IService
+                    {{
+                    }}
+                }}
+            ";
+            var syntaxTree = CSharpSyntaxTree.ParseText(source);
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [syntaxTree],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            var driver = CSharpGeneratorDriver.Create(new ServiceRegistrationGenerator());
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+            var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
+            generatedCode.ShouldContain("services.AddTransient<IService, ServiceWithInterface>();");
+            generatedCode.ShouldContain("services.AddSingleton<ServiceWithoutInterface, ServiceWithoutInterface>();");
+            generatedCode.ShouldNotContain("IEquatable<ServiceWithInterface>");
+            generatedCode.ShouldContain("services.AddScoped<IEquatable<ExplicitEquatable>, ExplicitEquatable>();");
+            generatedCode.Split('\n').Count(line => line.TrimStart().StartsWith("services.Add")).ShouldBe(3);
+            outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        }
+
+        [Fact]
+        public void Test_Execute_PartialRecordClass_GeneratesOneRegistration()
+        {
+            var firstPart = CSharpSyntaxTree.ParseText(@"
+                using Skanr.Attributes;
+                namespace TestNamespace
+                {
+                    [TransientService]
+                    public partial record TestService : IService;
+                    public interface IService { }
+                }
+            ");
+            var secondPart = CSharpSyntaxTree.ParseText(@"
+                namespace TestNamespace
+                {
+                    public partial record TestService;
+                }
+            ");
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [firstPart, secondPart],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            var driver = CSharpGeneratorDriver.Create(new ServiceRegistrationGenerator());
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+            var generatedCode = outputCompilation.SyntaxTrees.Skip(2).Single().ToString();
+            var registrationCount = generatedCode.Split('\n')
+                .Count(line => line.Trim() == "services.AddTransient<IService, TestService>();");
+            registrationCount.ShouldBe(1);
+            outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        }
+
         [Fact]
         public void Test_Execute_ReportsDiagnosticWhenInjectableAttributeNotFound()
         {

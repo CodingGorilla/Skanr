@@ -3,6 +3,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 using System.Text;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System;
 using System.Collections.Immutable;
@@ -17,16 +18,16 @@ namespace Skanr
         {
             var classDeclarations = context.SyntaxProvider
                                            .CreateSyntaxProvider(
-                                               predicate:static (s, _) => s is ClassDeclarationSyntax,
-                                               transform:static (ctx, _) => (ClassDeclarationSyntax)ctx.Node)
-                                           .Where(static m => m != null);
+                                               predicate:static (s, _) => s is ClassDeclarationSyntax ||
+                                                   s is RecordDeclarationSyntax record && !record.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword),
+                                               transform:static (ctx, _) => (TypeDeclarationSyntax)ctx.Node);
 
             var compilationAndClasses = context.CompilationProvider.Combine(classDeclarations.Collect());
 
             context.RegisterSourceOutput(compilationAndClasses, (spc, source) => Execute(source.Left, source.Right, spc));
         }
 
-        private static void Execute(Compilation compilation, ImmutableArray<ClassDeclarationSyntax> classDeclarations, SourceProductionContext context)
+        private static void Execute(Compilation compilation, ImmutableArray<TypeDeclarationSyntax> classDeclarations, SourceProductionContext context)
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 new DiagnosticDescriptor(
@@ -77,7 +78,9 @@ namespace Skanr
 
                         var (lifetime, mode, specifiedInterfaces, ppLabel) = GetMetadataFromAttribute(injectableAttr);
 
-                        var interfaces = symbol.Interfaces;
+                        var interfaces = symbol.Interfaces
+                                               .Where(iface => !IsImplicitRecordEquatable(compilation, symbol, iface))
+                                               .ToArray();
 
                         var groupName = symbol.Name;
 
@@ -139,6 +142,22 @@ namespace Skanr
             var code = cg.ToString();
 
             context.AddSource("SkanrRegistrations.g.cs", SourceText.From(code, Encoding.UTF8));
+        }
+
+        private static bool IsImplicitRecordEquatable(Compilation compilation, INamedTypeSymbol symbol, INamedTypeSymbol iface)
+        {
+            if(!symbol.IsRecord ||
+               !SymbolEqualityComparer.Default.Equals(iface.OriginalDefinition, compilation.GetTypeByMetadataName("System.IEquatable`1")) ||
+               !SymbolEqualityComparer.Default.Equals(iface.TypeArguments[0], symbol))
+            {
+                return false;
+            }
+
+            return !symbol.DeclaringSyntaxReferences.Any(reference =>
+                reference.GetSyntax() is RecordDeclarationSyntax { BaseList: { } baseList } &&
+                baseList.Types.Any(baseType =>
+                    SymbolEqualityComparer.Default.Equals(
+                        compilation.GetSemanticModel(baseType.SyntaxTree).GetTypeInfo(baseType.Type).Type, iface)));
         }
 
         private static (string lifetime, string mode, INamedTypeSymbol[] interfaces, string? preprocessorLabel) GetMetadataFromAttribute(
