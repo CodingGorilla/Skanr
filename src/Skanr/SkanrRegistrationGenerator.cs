@@ -48,10 +48,11 @@ namespace Skanr
                 return; // Exit if base attribute not found
             }
 
+            var processedSymbols = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
             foreach(var classDecl in classDeclarations)
             {
                 var semanticModel = compilation.GetSemanticModel(classDecl.SyntaxTree);
-                if(semanticModel.GetDeclaredSymbol(classDecl) is not INamedTypeSymbol symbol)
+                if(semanticModel.GetDeclaredSymbol(classDecl) is not INamedTypeSymbol symbol || !processedSymbols.Add(symbol))
                     continue;
 
                 // Find any attribute that inherits from InjectableAttribute

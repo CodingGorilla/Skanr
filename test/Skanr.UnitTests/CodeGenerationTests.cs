@@ -87,6 +87,56 @@ namespace Skanr.UnitTests
         }
 
         [Fact]
+        public void Test_Execute_PartialClass_GeneratesOneRegistration()
+        {
+            var attributedPart = CSharpSyntaxTree.ParseText(@"
+                using Skanr.Attributes;
+
+                namespace TestNamespace
+                {
+                    [TransientService]
+                    public partial class TestService : ITestService
+                    {
+                    }
+
+                    public interface ITestService
+                    {
+                    }
+                }
+            ");
+            var otherPart = CSharpSyntaxTree.ParseText(@"
+                using Skanr.Attributes;
+
+                namespace TestNamespace
+                {
+                    [SingletonService]
+                    public partial class TestService
+                    {
+                    }
+                }
+            ");
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [attributedPart, otherPart],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            var generator = new ServiceRegistrationGenerator();
+            var driver = CSharpGeneratorDriver.Create(generator);
+
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+            var generatedCode = outputCompilation.SyntaxTrees.Skip(2).Single().ToString();
+            var registrationCount = generatedCode.Split('\n')
+                .Count(line => line.Trim() == "services.AddTransient<ITestService, TestService>();");
+            registrationCount.ShouldBe(1);
+            var singletonRegistrationCount = generatedCode.Split('\n')
+                .Count(line => line.Trim() == "services.AddSingleton<ITestService, TestService>();");
+            singletonRegistrationCount.ShouldBe(1);
+        }
+
+        [Fact]
         public void Test_Execute_ReportsDiagnosticWhenInjectableAttributeNotFound()
         {
             // Arrange
