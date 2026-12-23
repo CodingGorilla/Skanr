@@ -1,0 +1,18 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="9.0.0" />
+    <ProjectReference Include="..\..\src\Skanr\Skanr.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Skanr.Attributes\Skanr.Attributes.csproj" />
+    <ProjectReference Include="..\..\src\Skanr.Conventions\Skanr.Conventions.csproj" />
+    <ProjectReference Include="..\Skanr.Conventions.Sample.External\Skanr.Conventions.Sample.External.csproj" />
+  </ItemGroup>
+
+</Project>

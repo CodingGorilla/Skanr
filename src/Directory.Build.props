@@ -10,7 +10,12 @@
 		<RepositoryUrl>https://github.com/CodingGorilla/Skanr</RepositoryUrl>
 		<RepositoryType>git</RepositoryType>
 		<PackageTags>source-generator;dependency-injection;dotnet;csharp;roslyn</PackageTags>
+		<PackageIcon>icon.png</PackageIcon>
 	</PropertyGroup>
+
+	<ItemGroup>
+		<None Include="$(MSBuildThisFileDirectory)..\icon.png" Pack="true" PackagePath="\" />
+	</ItemGroup>
 
 	<PropertyGroup>
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>

@@ -1,3 +1,5 @@
+![Skanr logo](icon.png)
+
 # Skanr
 
 Skanr generates .NET dependency injection (DI) registrations at compile time. Unlike runtime scanners, it adds no reflection-based assembly scanning at startup, and its generated type references support trimming and Native AOT.
@@ -291,6 +293,8 @@ Other system interfaces remain eligible. These interfaces can still be selected 
 Open-generic registrations have the same mapping restrictions described above. Invalid rules produce `SG010`; unsupported generic mappings produce `SG007`.
 
 Rules that register the same service conflict by default. To permit different implementations of the same service, set `AllowMultipleRegistrations = true` on every participating rule. Duplicate service/implementation pairs and conflicts with explicit service attributes always produce `SG011`.
+
+The [convention scanning sample](samples/Skanr.Conventions.Sample) demonstrates all five conventions, service lifetimes, multiple implementations, and assembly selection. Run `dotnet run` from the sample directory. It uses project references to build Skanr from this repository.
 
 ## License
 

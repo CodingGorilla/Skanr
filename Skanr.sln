@@ -20,6 +20,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Skanr.UnitTests", "test\Ska
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Skanr.Conventions", "src\Skanr.Conventions\Skanr.Conventions.csproj", "{2061B6CC-A67E-4FA9-8D36-1C142767FC41}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Skanr.Conventions.Sample", "samples\Skanr.Conventions.Sample\Skanr.Conventions.Sample.csproj", "{410D35BE-461F-490E-B199-9623AFB60E89}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Skanr.Conventions.Sample.External", "samples\Skanr.Conventions.Sample.External\Skanr.Conventions.Sample.External.csproj", "{A62DD0B7-12CF-4B46-82BB-B2B1E064931F}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -46,12 +50,22 @@ Global
 		{2061B6CC-A67E-4FA9-8D36-1C142767FC41}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{2061B6CC-A67E-4FA9-8D36-1C142767FC41}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{2061B6CC-A67E-4FA9-8D36-1C142767FC41}.Release|Any CPU.Build.0 = Release|Any CPU
+		{410D35BE-461F-490E-B199-9623AFB60E89}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{410D35BE-461F-490E-B199-9623AFB60E89}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{410D35BE-461F-490E-B199-9623AFB60E89}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{410D35BE-461F-490E-B199-9623AFB60E89}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A62DD0B7-12CF-4B46-82BB-B2B1E064931F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A62DD0B7-12CF-4B46-82BB-B2B1E064931F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A62DD0B7-12CF-4B46-82BB-B2B1E064931F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A62DD0B7-12CF-4B46-82BB-B2B1E064931F}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{C73A2A20-EDFF-4DC1-B9B1-FBB97E212D77} = {02EA681E-C7D8-13C7-8484-4AC65E1B71E8}
+		{410D35BE-461F-490E-B199-9623AFB60E89} = {02EA681E-C7D8-13C7-8484-4AC65E1B71E8}
+		{A62DD0B7-12CF-4B46-82BB-B2B1E064931F} = {02EA681E-C7D8-13C7-8484-4AC65E1B71E8}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {D278A646-34A8-4385-A5BC-259B17C4E174}
