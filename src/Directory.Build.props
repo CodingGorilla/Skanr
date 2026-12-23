@@ -1,15 +1,15 @@
 ﻿<Project>
 	<PropertyGroup>
-		<Version>1.4.0</Version>
+		<Version>1.4.1</Version>
 	</PropertyGroup>
 
 
 	<PropertyGroup>
-		<Description>A C# source generator that automates Dependency Injection (DI) registration by scanning your code for injectable classes.</Description>
+		<Authors>Mark Warpool</Authors>
 		<PackageProjectUrl>https://github.com/CodingGorilla/Skanr</PackageProjectUrl>
 		<RepositoryUrl>https://github.com/CodingGorilla/Skanr</RepositoryUrl>
-		<PackageTags>Automation;Dependency Injection</PackageTags>
-		<PackageProjectUrl>https://github.com/CodingGorilla/skanr</PackageProjectUrl>
+		<RepositoryType>git</RepositoryType>
+		<PackageTags>source-generator;dependency-injection;dotnet;csharp;roslyn</PackageTags>
 	</PropertyGroup>
 
 	<PropertyGroup>

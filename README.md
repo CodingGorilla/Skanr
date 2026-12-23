@@ -1,9 +1,12 @@
 # Skanr
 
-A C# source generator that automates Dependency Injection (DI) registration by scanning your code for injectable classes. Supports flexible registration modes (Auto, Manual, etc.) and lifetime attributes (Singleton, Scoped, Transient) to streamline DI setup in .NET applications.
+Skanr generates .NET dependency injection (DI) registrations at compile time. Unlike runtime scanners, it adds no reflection-based assembly scanning at startup, and its generated type references support trimming and Native AOT.
+
+Version 1.4.0 adds opt-in convention scanning alongside attribute-based registration.
 
 ## Table of Contents
 - [Description](#description)
+- [Project links](#project-links)
 - [Installation](#installation)
 - [Usage](#usage)
 - [Attributes](#attributes)
@@ -12,15 +15,23 @@ A C# source generator that automates Dependency Injection (DI) registration by s
 
 ## Description
 
-Skanr is a C# source generator that simplifies Dependency Injection (DI) setup in .NET applications by automatically registering services based on its built-in attributes. It supports various registration modes and service lifetimes, making it easier to manage DI configurations.
+Use built-in attributes or convention rules to discover services and generate standard `Microsoft.Extensions.DependencyInjection` registrations with your chosen lifetimes. Convention rules can scan the current assembly and selected referenced assemblies at build time.
+
+Trimming and Native AOT compatibility also depend on your application's services, registrations, and dependencies.
+
+## Project links
+
+- [Source code](https://github.com/CodingGorilla/Skanr)
+- [Report an issue](https://github.com/CodingGorilla/Skanr/issues)
+- [Releases](https://github.com/CodingGorilla/Skanr/releases)
 
 ## Installation
 
 To install Skanr, add the following package reference to your .NET project:
 
 ```xml
-<PackageReference Include="Skanr" Version="1.4.0" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-<PackageReference Include="Skanr.Attributes" Version="1.4.0" />
+<PackageReference Include="Skanr" Version="1.4.1" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+<PackageReference Include="Skanr.Attributes" Version="1.4.1" />
 ```
 
 ## Usage
@@ -229,7 +240,7 @@ namespace Skanr.AspNetWebAPI
 Convention scanning is opt-in. Add `Skanr.Conventions` alongside the packages above:
 
 ```xml
-<PackageReference Include="Skanr.Conventions" Version="1.4.0" />
+<PackageReference Include="Skanr.Conventions" Version="1.4.1" />
 ```
 
 Declare one or more assembly-level `ScanServices` attributes. Each rule requires a convention and a lifetime:
