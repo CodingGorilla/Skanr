@@ -18,9 +18,11 @@ namespace Skanr
         {
             var classDeclarations = context.SyntaxProvider
                                            .CreateSyntaxProvider(
-                                               predicate:static (s, _) => s is ClassDeclarationSyntax ||
-                                                   s is RecordDeclarationSyntax record && !record.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword),
-                                               transform:static (ctx, _) => (TypeDeclarationSyntax)ctx.Node);
+                                               predicate:static (s, _) => s is TypeDeclarationSyntax { AttributeLists.Count: > 0 } type &&
+                                                   (type is ClassDeclarationSyntax ||
+                                                    type is RecordDeclarationSyntax record && !record.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword)),
+                                               transform:static (ctx, _) => (TypeDeclarationSyntax)ctx.Node)
+                                           .WithTrackingName("AttributedTypeDeclarations");
 
             var compilationAndClasses = context.CompilationProvider.Combine(classDeclarations.Collect());
 
@@ -91,10 +93,6 @@ namespace Skanr
 
                         var (lifetime, mode, specifiedInterfaces, ppLabel) = GetMetadataFromAttribute(injectableAttr);
 
-                        var interfaces = (mode == "AllInterfaces" ? symbol.AllInterfaces : symbol.Interfaces)
-                                               .Where(iface => !IsImplicitRecordEquatable(compilation, symbol, iface))
-                                               .ToArray();
-
                         var groupName = symbol.Name;
 
                         void addRegistration(INamedTypeSymbol serviceType)
@@ -135,20 +133,30 @@ namespace Skanr
                                 addRegistration(symbol);
                                 break;
 
-                            case "AllInterfaces" when interfaces.Length > 0:
-                                foreach(var iface in interfaces)
+                            case "AllInterfaces":
+                                var hasInterfaces = false;
+                                foreach(var iface in symbol.AllInterfaces)
                                 {
+                                    if(IsImplicitRecordEquatable(compilation, symbol, iface))
+                                    {
+                                        continue;
+                                    }
+
+                                    hasInterfaces = true;
                                     addRegistration(iface);
+                                }
+
+                                if(!hasInterfaces)
+                                {
+                                    addRegistration(symbol);
                                 }
 
                                 break;
 
-                            case "FirstInterface" when interfaces.Length > 0:
-                                addRegistration(interfaces[0]);
-                                break;
-
-                            case "Auto" when interfaces.Length > 0:
-                                addRegistration(interfaces[0]);
+                            case "FirstInterface":
+                            case "Auto":
+                                var firstInterface = symbol.Interfaces.FirstOrDefault(iface => !IsImplicitRecordEquatable(compilation, symbol, iface));
+                                addRegistration(firstInterface ?? symbol);
                                 break;
 
                             case "Manual" when specifiedInterfaces.Length > 0:
@@ -159,7 +167,6 @@ namespace Skanr
 
                                 break;
 
-                            case "Auto": // If no interfaces are available, fall back to instance
                             case "Manual": // If no interfaces specified, fall back to instance
                             default:
                                 addRegistration(symbol);

@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Skanr.Attributes;
@@ -143,6 +144,78 @@ namespace Skanr.UnitTests
             generatedCode.ShouldContain($"namespace {expectedNamespace};");
             generatedCode.ShouldContain("services.AddTransient<IService, TestService>();");
             outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        }
+
+        [Fact]
+        public void Test_Execute_AttributedCandidates_TracksChangesAndPreservesPartialRegistrations()
+        {
+            var serviceTree = CSharpSyntaxTree.ParseText(@"
+                using Skanr.Attributes;
+                namespace TestNamespace
+                {
+                    [TransientService]
+                    public partial class TestService : IService { }
+                    public interface IService { }
+                }
+            ");
+            var otherTree = CSharpSyntaxTree.ParseText(@"
+                namespace TestNamespace
+                {
+                    public partial class TestService { }
+                    public class NewService { }
+                    [System.Obsolete] public class OtherAttributedClass { }
+                    [System.Obsolete] public record struct ValueRecord;
+                }
+            ");
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [serviceTree, otherTree],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            GeneratorDriver driver = CSharpGeneratorDriver.Create(
+                [new ServiceRegistrationGenerator().AsSourceGenerator()],
+                driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+
+            driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            var candidates = driver.GetRunResult().Results.Single().TrackedSteps["AttributedTypeDeclarations"]
+                .SelectMany(step => step.Outputs)
+                .Where(output => output.Reason != IncrementalStepRunReason.Removed)
+                .Select(output => ((TypeDeclarationSyntax)output.Value).Identifier.ValueText)
+                .OrderBy(name => name)
+                .ToArray();
+            candidates.ShouldBe(new[] { "OtherAttributedClass", "TestService" });
+            diagnostics.ShouldContain(diagnostic => diagnostic.Id == "SG100" && diagnostic.GetMessage(null).Contains(" on TestService"));
+            diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+            outputCompilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            var updatedTree = CSharpSyntaxTree.ParseText(@"
+                namespace TestNamespace
+                {
+                    public partial class TestService { }
+                    [Skanr.Attributes.ScopedService] public class NewService { }
+                    [System.Obsolete] public class OtherAttributedClass { }
+                    [System.Obsolete] public record struct ValueRecord;
+                }
+            ");
+            driver = driver.RunGeneratorsAndUpdateCompilation(compilation.ReplaceSyntaxTree(otherTree, updatedTree),
+                out outputCompilation, out diagnostics);
+
+            candidates = driver.GetRunResult().Results.Single().TrackedSteps["AttributedTypeDeclarations"]
+                .SelectMany(step => step.Outputs)
+                .Where(output => output.Reason != IncrementalStepRunReason.Removed)
+                .Select(output => ((TypeDeclarationSyntax)output.Value).Identifier.ValueText)
+                .OrderBy(name => name)
+                .ToArray();
+            candidates.ShouldBe(new[] { "NewService", "OtherAttributedClass", "TestService" });
+            diagnostics.ShouldContain(diagnostic => diagnostic.Id == "SG100" && diagnostic.GetMessage(null).Contains(" on NewService"));
+            diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+            var generatedCode = outputCompilation.SyntaxTrees.Skip(2).Single().ToString();
+            generatedCode.Split('\n')
+                .Count(line => line.Trim() == "services.AddTransient<IService, TestService>();").ShouldBe(1);
+            generatedCode.ShouldContain("services.AddScoped<NewService, NewService>();");
+            outputCompilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
         }
 
         [Fact]
