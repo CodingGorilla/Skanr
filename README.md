@@ -7,24 +7,33 @@ A C# source generator that automates Dependency Injection (DI) registration by s
 - [Installation](#installation)
 - [Usage](#usage)
 - [Attributes](#attributes)
+- [Convention scanning](#convention-scanning)
 - [License](#license)
 
 ## Description
 
-Skanr is a C# source generator that simplifies Dependency Injection (DI) setup in .NET applications by automatically registering services based on custom attributes. It supports various registration modes and service lifetimes, making it easier to manage DI configurations.
+Skanr is a C# source generator that simplifies Dependency Injection (DI) setup in .NET applications by automatically registering services based on its built-in attributes. It supports various registration modes and service lifetimes, making it easier to manage DI configurations.
 
 ## Installation
 
 To install Skanr, add the following package reference to your .NET project:
 
 ```xml
-<PackageReference Include="Skanr" Version="1.0.0" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-<PackageReference Include="Skanr.Attributes" Version="1.0.0" />
+<PackageReference Include="Skanr" Version="1.4.0" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+<PackageReference Include="Skanr.Attributes" Version="1.4.0" />
 ```
 
 ## Usage
 
 To use Skanr, apply the provided attributes to your classes and configure the DI container in the `Program.cs` file.
+
+The generated `SkanrServiceRegistration` class uses a namespace derived from the assembly name, which may differ from the project's root namespace. Each dot-separated segment is normalized as follows:
+
+- Invalid identifier characters are replaced with `_`, and empty segments become `_`.
+- A segment starting with a character valid only after the first position, such as a digit, is prefixed with `_`.
+- C# keywords are escaped with `@`.
+
+For example, `My-App` becomes `My_App`, `123.Services` becomes `_123.Services`, and `My.class` becomes `My.@class`. Import that namespace to call `RegisterServices`, and use the same namespace when implementing the optional partial `SkanrServiceRegistration` class. Different assembly names can normalize to the same namespace.
 
 ### Example
 
@@ -75,23 +84,20 @@ namespace Skanr.AspNetWebAPI
 
 ### Applying Attributes
 
-Use the provided attributes to mark your classes for DI registration:
+Use the provided attributes to mark classes or record classes for DI registration:
 
-```csharp name=src/Skanr.Attributes/SingletonServiceAttribute.cs
-using System;
-using Microsoft.Extensions.DependencyInjection;
+```csharp
+using Skanr.Attributes;
 
-namespace Skanr.Attributes
+public interface IClock
 {
-    public class SingletonServiceAttribute : InjectableAttribute
-    {
-        public SingletonServiceAttribute(RegistrationMode mode = RegistrationMode.Auto, params Type[] interfaces)
-            : base(ServiceLifetime.Singleton, mode, interfaces)
-        {
-        }
-    }
 }
+
+[SingletonService]
+public record class Clock : IClock;
 ```
+
+Partial classes and partial record classes are processed once per type, even when they have multiple declarations. Each applied registration attribute is still honored.
 
 ## Attributes
 
@@ -101,6 +107,98 @@ Skanr provides several attributes to control the DI registration of your classes
 - `SingletonServiceAttribute`: Registers the class as a singleton service.
 - `ScopedServiceAttribute`: Registers the class with a scoped lifetime.
 - `TransientServiceAttribute`: Registers the class with a transient lifetime.
+
+Only these built-in attributes are supported. Applying a custom attribute derived from one of them produces an `SG006` error.
+Abstract, static, or inaccessible implementation classes (including file-local classes) produce an `SG009` error and are not registered.
+
+### Registration modes
+
+All four attributes support the following `RegistrationMode` values:
+
+- `Auto` (default): register the first directly declared interface, or the class itself if there are none.
+- `FirstInterface`: register the first directly declared interface, or the class itself if there are none.
+- `AllInterfaces`: register every implemented interface, including interfaces inherited through a base class or another interface. An interface inaccessible to generated code produces an `SG008` error.
+- `Instance`: register the class itself.
+- `Manual`: register the interfaces supplied to the attribute, or the class itself if none are supplied.
+
+For example, manual mode selects the requested interfaces rather than the first one:
+
+```csharp
+using Skanr.Attributes;
+
+[ScopedService(RegistrationMode.Manual, typeof(IReader), typeof(IWriter))]
+public class Store : IReader, IWriter { }
+
+public interface IReader { }
+public interface IWriter { }
+```
+
+For records declared in source, compiler-generated `IEquatable<T>` interfaces are excluded from automatic interface selection; explicitly declared implementations are retained. For inherited records from referenced assemblies, this distinction is not always available, so inherited interfaces are retained.
+
+### Multiple implementations
+
+Apply a service attribute to each implementation to register multiple services for the same interface. The .NET DI container can then inject all registrations as `IEnumerable<T>`:
+
+```csharp
+using System.Collections.Generic;
+using Skanr.Attributes;
+
+public interface IWork
+{
+    void Execute();
+}
+
+[TransientService(RegistrationMode.Manual, typeof(IWork))]
+public class FirstWork : IWork
+{
+    public void Execute() { }
+}
+
+[TransientService(RegistrationMode.Manual, typeof(IWork))]
+public class SecondWork : IWork
+{
+    public void Execute() { }
+}
+
+public interface IWorkProcessor
+{
+    void Process();
+}
+
+[TransientService]
+public class WorkProcessor(IEnumerable<IWork> work) : IWorkProcessor
+{
+    public void Process()
+    {
+        foreach (var item in work)
+        {
+            item.Execute();
+        }
+    }
+}
+```
+
+After calling `RegisterServices`, DI supplies both `IWork` implementations to `WorkProcessor`. Manual mode explicitly selects `IWork`; the default mode selects the first directly declared interface. Do not rely on the order of registrations generated by Skanr.
+
+### Open generic services
+
+Open generic classes can be registered as themselves or against interfaces with matching type parameters in the same order:
+
+```csharp
+[TransientService]
+public class Repository<T> : IRepository<T> { }
+
+public interface IRepository<T> { }
+```
+
+For manual registration, specify an implemented open interface, for example:
+
+```csharp
+[TransientService(RegistrationMode.Manual, typeof(IRepository<>))]
+public class Repository<T> : IRepository<T> { }
+```
+
+Mappings such as `IRepository<List<T>>`, reordered parameters, and types nested in generic types produce an `SG007` error. Generic constraints must still be satisfied when the container closes the implementation type.
 
 ### Example
 
@@ -125,6 +223,63 @@ namespace Skanr.AspNetWebAPI
     }
 }
 ```
+
+## Convention scanning
+
+Convention scanning is opt-in. Add `Skanr.Conventions` alongside the packages above:
+
+```xml
+<PackageReference Include="Skanr.Conventions" Version="1.4.0" />
+```
+
+Declare one or more assembly-level `ScanServices` attributes. Each rule requires a convention and a lifetime:
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Skanr.Conventions;
+
+[assembly: ScanServices(ScanConvention.MatchingInterface, ServiceLifetime.Scoped,
+    Namespace = "MyApp.Repositories")]
+[assembly: ScanServices(ScanConvention.AllTypesOf, ServiceLifetime.Singleton,
+    typeof(MyApp.IPlugin))]
+[assembly: ScanServices(ScanConvention.ImplementationsClosing, ServiceLifetime.Transient,
+    typeof(MyApp.IHandler<>))]
+```
+
+Each rule scans the current assembly. To share additional assemblies across rules, declare marker types from those assemblies:
+
+```csharp
+[assembly: ScanAssembly(typeof(ExternalServices.AssemblyMarker))]
+[assembly: ScanAssembly(typeof(OtherServices.AssemblyMarker))]
+```
+
+By default, each rule scans the shared assemblies. A nonempty `Assemblies` list replaces the shared assemblies for that rule:
+
+```csharp
+[assembly: ScanServices(ScanConvention.Self, ServiceLifetime.Transient,
+    Assemblies = new[] { typeof(SpecificServices.AssemblyMarker) })]
+```
+
+The current assembly is always scanned. To scan only it, set `Assemblies` to a marker type from the current assembly. An omitted or empty list uses the shared assemblies. Repeated markers for the same assembly are deduplicated.
+
+The optional `Namespace` filter matches that namespace and its descendants. Scanning considers concrete classes and record classes accessible to the generated code; abstract, static, private, and file-local implementations are excluded. Without any `ScanServices` attributes, no convention scanning occurs.
+
+Available conventions:
+
+- `MatchingInterface`: register each class against implemented interfaces named `I` followed by the class name.
+- `AllInterfaces`: register each class against its implemented interfaces, including inherited interfaces, except the interfaces listed below.
+- `Self`: register each class as itself.
+- `AllTypesOf`: provide a closed interface or class type. Matching interface implementations are registered as that interface; matching class descendants are registered as themselves.
+- `ImplementationsClosing`: provide an open generic interface such as `typeof(IHandler<>)`. Each matching closed interface, such as `IHandler<Order>`, is registered against its implementation.
+
+`MatchingInterface` and `AllInterfaces` ignore these interfaces during automatic discovery:
+`IDisposable`, `IAsyncDisposable`, `IEnumerable`, `IEnumerator`, `IEnumerable<T>`, `IEnumerator<T>`,
+`IAsyncEnumerable<T>`, `IAsyncEnumerator<T>`, `IComparable`, `IComparable<T>`, and `IEquatable<T>`.
+Other system interfaces remain eligible. These interfaces can still be selected explicitly with `AllTypesOf` or `ImplementationsClosing`.
+
+Open-generic registrations have the same mapping restrictions described above. Invalid rules produce `SG010`; unsupported generic mappings produce `SG007`.
+
+Rules that register the same service conflict by default. To permit different implementations of the same service, set `AllowMultipleRegistrations = true` on every participating rule. Duplicate service/implementation pairs and conflicts with explicit service attributes always produce `SG011`.
 
 ## License
 

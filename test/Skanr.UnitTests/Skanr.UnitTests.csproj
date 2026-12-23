@@ -26,6 +26,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\..\src\Skanr.Attributes\Skanr.Attributes.csproj" />
+		<ProjectReference Include="..\..\src\Skanr.Conventions\Skanr.Conventions.csproj" />
 		<ProjectReference Include="..\..\src\Skanr\Skanr.csproj" />
 	</ItemGroup>
 
