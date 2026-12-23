@@ -102,6 +102,8 @@ Skanr provides several attributes to control the DI registration of your classes
 - `ScopedServiceAttribute`: Registers the class with a scoped lifetime.
 - `TransientServiceAttribute`: Registers the class with a transient lifetime.
 
+Only these built-in attributes are supported. Applying a custom attribute derived from one of them produces an `SG006` error.
+
 ### Example
 
 ```csharp name=samples/Skanr.AspNetWebAPI/WeatherService.cs

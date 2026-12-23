@@ -70,6 +70,19 @@ namespace Skanr
                 {
                     if(injectableAttr?.AttributeClass != null)
                     {
+                        if(!IsSupportedAttribute(compilation, injectableAttr.AttributeClass))
+                        {
+                            var location = injectableAttr.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken).GetLocation()
+                                           ?? classDecl.GetLocation();
+                            context.ReportDiagnostic(Diagnostic.Create(
+                                new DiagnosticDescriptor(
+                                    "SG006", "Unsupported injectable attribute",
+                                    "Attribute '{0}' is not supported. Use InjectableAttribute, SingletonServiceAttribute, ScopedServiceAttribute, or TransientServiceAttribute instead.",
+                                    "Skanr", DiagnosticSeverity.Error, true),
+                                location, injectableAttr.AttributeClass.ToDisplayString()));
+                            continue;
+                        }
+
                         context.ReportDiagnostic(Diagnostic.Create(
                             new DiagnosticDescriptor(
                                 "SG002", "Found injectable service", $"Found {injectableAttr.AttributeClass.Name} on {symbol.Name}",
@@ -142,6 +155,14 @@ namespace Skanr
             var code = cg.ToString();
 
             context.AddSource("SkanrRegistrations.g.cs", SourceText.From(code, Encoding.UTF8));
+        }
+
+        private static bool IsSupportedAttribute(Compilation compilation, INamedTypeSymbol attributeClass)
+        {
+            return attributeClass.Name is nameof(InjectableAttribute) or nameof(SingletonServiceAttribute) or
+                       nameof(ScopedServiceAttribute) or nameof(TransientServiceAttribute) &&
+                   SymbolEqualityComparer.Default.Equals(
+                       attributeClass, compilation.GetTypeByMetadataName($"Skanr.Attributes.{attributeClass.Name}"));
         }
 
         private static bool IsImplicitRecordEquatable(Compilation compilation, INamedTypeSymbol symbol, INamedTypeSymbol iface)

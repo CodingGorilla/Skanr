@@ -221,6 +221,94 @@ namespace Skanr.UnitTests
             outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
         }
 
+        [Theory]
+        [InlineData("CustomServiceAttribute", "InjectableAttribute", "global::Microsoft.Extensions.DependencyInjection.ServiceLifetime.Transient")]
+        [InlineData("CustomServiceAttribute", "TransientServiceAttribute", "")]
+        [InlineData("TransientServiceAttribute", "InjectableAttribute", "global::Microsoft.Extensions.DependencyInjection.ServiceLifetime.Transient")]
+        public void Test_Execute_CustomDerivedAttribute_ReportsDiagnosticAndGeneratesBuiltInRegistrations(
+            string attributeName, string baseAttribute, string baseArguments)
+        {
+            var source = $@"
+                namespace Custom
+                {{
+                    public class {attributeName} : global::Skanr.Attributes.{baseAttribute}
+                    {{
+                        public {attributeName}() : base({baseArguments}) {{ }}
+                    }}
+                }}
+
+                namespace TestNamespace
+                {{
+                    [Custom.{attributeName}]
+                    [global::Skanr.Attributes.ScopedService]
+                    public class TestService : IService {{ }}
+
+                    [global::Skanr.Attributes.TransientService]
+                    public class OtherService : IOtherService {{ }}
+
+                    public interface IService {{ }}
+                    public interface IOtherService {{ }}
+                }}
+            ";
+            var syntaxTree = CSharpSyntaxTree.ParseText(source);
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [syntaxTree],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            var driver = CSharpGeneratorDriver.Create(new ServiceRegistrationGenerator());
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            var diagnostic = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Single();
+            diagnostic.Id.ShouldBe("SG006");
+            diagnostic.GetMessage().ShouldContain($"Custom.{attributeName}");
+            diagnostic.Location.SourceTree.ShouldBe(syntaxTree);
+            source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length)
+                .ShouldBe($"Custom.{attributeName}");
+            var generatedCode = outputCompilation.SyntaxTrees.Skip(1).Single().ToString();
+            generatedCode.ShouldContain("services.AddScoped<IService, TestService>();");
+            generatedCode.ShouldContain("services.AddTransient<IOtherService, OtherService>();");
+            generatedCode.Split('\n').Count(line => line.TrimStart().StartsWith("services.Add")).ShouldBe(2);
+            outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        }
+
+        [Fact]
+        public void Test_Execute_OnlyCustomAttributeOnPartialClass_ReportsOneDiagnostic()
+        {
+            var firstPart = CSharpSyntaxTree.ParseText(@"
+                namespace TestNamespace
+                {
+                    public partial class TestService { }
+                }
+            ");
+            var secondSource = @"
+                namespace TestNamespace
+                {
+                    public class CustomServiceAttribute : Skanr.Attributes.TransientServiceAttribute { }
+
+                    [CustomService]
+                    public partial class TestService { }
+                }
+            ";
+            var secondPart = CSharpSyntaxTree.ParseText(secondSource);
+            var compilation = CSharpCompilation.Create("TestAssembly",
+                [firstPart, secondPart],
+                GetMetadataReferences(),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+
+            var driver = CSharpGeneratorDriver.Create(new ServiceRegistrationGenerator());
+            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+            var diagnostic = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Single();
+            diagnostic.Id.ShouldBe("SG006");
+            diagnostic.Location.SourceTree.ShouldBe(secondPart);
+            secondSource.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length)
+                .ShouldBe("CustomService");
+            outputCompilation.SyntaxTrees.Count().ShouldBe(2);
+        }
+
         [Fact]
         public void Test_Execute_ReportsDiagnosticWhenInjectableAttributeNotFound()
         {
